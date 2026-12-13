@@ -241,7 +241,7 @@ export class TypeRushEngine {
     t.anisotropy = 8;
 
     const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(24, L),
+      new THREE.PlaneGeometry(24, L, 1, 240),
       new THREE.MeshStandardMaterial({ map: t, roughness: 0.22, metalness: 0.55, envMapIntensity: 0.95 })
     );
     road.rotation.x = -Math.PI / 2;
@@ -250,24 +250,24 @@ export class TypeRushEngine {
     this.S.add(road);
 
     this.grMat = new THREE.MeshStandardMaterial({ color: 0x07050f, roughness: 0.9, metalness: 0.1 });
-    const gr = new THREE.Mesh(new THREE.PlaneGeometry(700, L), this.grMat);
+    const gr = new THREE.Mesh(new THREE.PlaneGeometry(700, L, 1, 240), this.grMat);
     gr.rotation.x = -Math.PI / 2;
-    gr.position.set(0, -0.05, mid);
+    gr.position.set(0, -0.08, mid);
     this.S.add(gr);
 
     this.waterMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(700, L),
+      new THREE.PlaneGeometry(700, L, 1, 240),
       new THREE.MeshStandardMaterial({ color: 0x0e4d7a, roughness: 0.08, metalness: 0.85, envMapIntensity: 1.3 })
     );
     this.waterMesh.rotation.x = -Math.PI / 2;
-    this.waterMesh.position.set(0, -0.02, mid);
+    this.waterMesh.position.set(365, -0.18, mid);
     this.waterMesh.visible = false;
     this.S.add(this.waterMesh);
 
     // Metallic guardrails
     const railMat = new THREE.MeshStandardMaterial({ color: 0x8c92ac, metalness: 0.8, roughness: 0.3 });
     [-12.6, 12.6].forEach((x) => {
-      const rail = new THREE.Mesh(B(0.28, 0.55, L), railMat);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.55, L, 1, 1, 240), railMat);
       rail.position.set(x, 0.45, mid);
       this.S.add(rail);
     });
@@ -276,7 +276,7 @@ export class TypeRushEngine {
       [-12.2, 0x22e6ff],
       [12.2, 0xff2bd6],
     ].forEach(([x, c]) => {
-      const e = new THREE.Mesh(B(0.4, 0.3, L), Bm(c));
+      const e = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, L, 1, 1, 240), Bm(c));
       e.position.set(x, 0.15, mid);
       this.S.add(e);
       this.EDG.push(e);
@@ -399,24 +399,6 @@ export class TypeRushEngine {
     this.TUN.add(ro, wl, ln);
     this.TUN.visible = this.cfg.trk === 'mountain';
     this.S.add(this.TUN);
-
-    // Road bend + hill shader hook
-    const BU = this.BU;
-    const HU = this.HU;
-    if (!THREE.Material.prototype.__traPatched) {
-      THREE.Material.prototype.__traPatched = true;
-      THREE.Material.prototype.onBeforeCompile = function (sh) {
-        if (!sh.vertexShader.includes('#include <project_vertex>')) return;
-        sh.uniforms.uBend = BU;
-        sh.uniforms.uHill = HU;
-        sh.vertexShader =
-          'uniform float uBend;uniform float uHill;\n' +
-          sh.vertexShader.replace(
-            '#include <project_vertex>',
-            '#include <project_vertex>\nmvPosition.x+=uBend*mvPosition.z*mvPosition.z;mvPosition.y+=uHill*mvPosition.z*mvPosition.z;gl_Position=projectionMatrix*mvPosition;'
-          );
-      };
-    }
 
     // Particles (nitro flames + confetti)
     this.NP = 260;
@@ -564,7 +546,7 @@ export class TypeRushEngine {
     if (this.waterMesh) {
       this.waterMesh.visible = t.env === 'ocean' || t.env === 'venice';
       if (t.env === 'ocean') this.waterMesh.position.x = 365;
-      else if (t.env === 'venice') this.waterMesh.position.x = 0;
+      else if (t.env === 'venice') this.waterMesh.position.x = 365;
     }
     if (this.EDG[0]) this.EDG[0].material.color.set(t.e[0]);
     if (this.EDG[1]) this.EDG[1].material.color.set(t.e[1]);
@@ -1489,16 +1471,8 @@ export class TypeRushEngine {
   }
 
   _bendFrame() {
-    const tk = this.MP && this.RM ? this.RM.settings.trackId : this.cfg.trk;
-    const on = this.human && (this.state === 'race' || this.state === 'countdown' || this.state === 'done');
-    const l = on
-      ? layout(tk, this.human.pos)
-      : this.state === 'idle'
-      ? layout(tk, (performance.now() / 16) % 1500)
-      : [0, 0];
-    const k = this.cfg.rm ? 0.3 : 1;
-    this.BU.value = l[0] * k;
-    this.HU.value = l[1] * k;
+    this.BU.value = 0;
+    this.HU.value = 0;
   }
 
   _polish(dt, t) {
