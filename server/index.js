@@ -35,8 +35,9 @@ const who = async (tok) => {
 const delLim = new Map();
 const corsFor = (req) => {
   const o = req.headers.origin;
+  const isLocalOrigin = o && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
   return {
-    'access-control-allow-origin': ORIGIN.includes('*') ? '*' : ORIGIN.includes(o) ? o : ORIGIN[0],
+    'access-control-allow-origin': ORIGIN.includes('*') || ORIGIN.includes(o) || isLocalOrigin ? (o || '*') : ORIGIN[0],
     'access-control-allow-headers': 'authorization, content-type, x-admin-pin',
     'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
     vary: 'Origin',
@@ -568,6 +569,22 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (urlPath === '/metrics') {
+    const mem = process.memoryUsage();
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        rooms: rooms.s.size,
+        sockets: io.sockets.sockets.size,
+        rssMB: Math.round(mem.rss / 1e6),
+        heapUsedMB: Math.round(mem.heapUsed / 1e6),
+        uptimeSec: Math.round(process.uptime()),
+        database: Boolean(pool),
+      })
+    );
+    return;
+  }
+
   if (urlPath.startsWith('/api/')) {
     const handled = await handleApi(req, res, urlPath);
     if (handled) return;
@@ -579,7 +596,13 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-const io = new Server(server, { cors: { origin: ORIGIN }, maxHttpBufferSize: 20_000, pingInterval: 5000, pingTimeout: 8000 });
+const io = new Server(server, {
+  cors: { origin: ORIGIN },
+  perMessageDeflate: false,
+  maxHttpBufferSize: 20_000,
+  pingInterval: 5000,
+  pingTimeout: 8000,
+});
 io.use((s, next) =>
   s.handshake.auth?.protocolVersion === PROTOCOL ? next() : next(new Error('protocol-mismatch: please refresh the page to update'))
 );

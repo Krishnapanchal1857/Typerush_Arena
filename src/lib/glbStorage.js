@@ -5,14 +5,17 @@ const CAR_STORE = 'glb_models';
 const MAP_STORE = 'glb_maps';
 const DB_VERSION = 2;
 
-let _dbConfiguredPromise = null;
-function isServerDbEnabled() {
-  if (!_dbConfiguredPromise) {
-    _dbConfiguredPromise = checkDatabaseStatus()
-      .then((s) => !!s.configured)
-      .catch(() => false);
-  }
-  return _dbConfiguredPromise;
+let _dbConfigured = false;
+async function isServerDbEnabled() {
+  if (_dbConfigured) return true;
+  try {
+    const s = await checkDatabaseStatus();
+    if (s.configured) {
+      _dbConfigured = true;
+      return true;
+    }
+  } catch {}
+  return false;
 }
 
 function apiBase() {
@@ -253,22 +256,34 @@ export async function deleteGlbMap(id) {
   await deleteStoreItem(MAP_STORE, id).catch(() => {});
 }
 
-export async function syncLocalCarsToServer() {
-  if (!(await isServerDbEnabled())) {
+export async function syncLocalCarsToServer(targetBase = '') {
+  const base = targetBase ? targetBase.replace(/\/$/, '') : apiBase();
+  if (!targetBase && !(await isServerDbEnabled())) {
     throw new Error('Database is not connected on this server.');
   }
   const local = await listStore(CAR_STORE);
-  const remote = await listGlbModels();
+  const remoteRes = await fetch(`${base}/api/cars`);
+  const remote = remoteRes.ok ? await remoteRes.json() : [];
   const remoteNames = new Set(remote.map((r) => (r.name || '').toLowerCase()));
   let uploaded = 0;
   for (const item of local) {
     if (!item?.data || remoteNames.has((item.name || '').toLowerCase())) continue;
-    await saveGlbModel(item.name, item.data, {
+    const qs = new URLSearchParams({
+      name: (item.name || 'Custom Car').trim().slice(0, 32),
       carClass: item.carClass || 'S',
-      stars: item.stars ?? 5,
-      rank: item.rank ?? 4500,
-      flip180: !!item.flip180,
+      stars: String(item.stars ?? 5),
+      rank: String(item.rank ?? 4500),
+      flip180: String(!!item.flip180),
     });
+    const r = await fetch(`${base}/api/admin/cars?${qs.toString()}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'x-admin-pin': getAdminPin(),
+      },
+      body: item.data,
+    });
+    if (!r.ok) throw new Error(`Upload failed (${r.status}) — check Admin PIN`);
     uploaded++;
   }
   return { totalLocal: local.length, uploaded };

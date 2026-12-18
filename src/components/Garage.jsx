@@ -287,6 +287,20 @@ export default function Garage({
               >
                 Sync Local Cars to DB
               </button>
+              <button
+                className="g"
+                onClick={async () => {
+                  try {
+                    onToast('Uploading local cars to Render…');
+                    const res = await syncLocalCarsToServer('https://typerush-arena.onrender.com');
+                    onToast(`Uploaded ${res.uploaded} of ${res.totalLocal} cars to Render!`);
+                  } catch (e) {
+                    onToast(e.message || 'Render upload failed');
+                  }
+                }}
+              >
+                Push Local Cars → Render
+              </button>
               {hasGlb && (
                 <button
                   className="g"

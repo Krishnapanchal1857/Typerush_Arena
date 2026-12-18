@@ -23,7 +23,7 @@ export default function SpectatorStage({ room, spectatorHud, countdown, results,
         finished: false,
       }));
 
-  const leader = rows[0];
+  const focusedRow = rows.find((r) => r.id === spectatorHud?.focusedId) || rows[0];
 
   return (
     <div className="stage-overlay">
@@ -142,12 +142,12 @@ export default function SpectatorStage({ room, spectatorHud, countdown, results,
             ))}
           </div>
 
-          {/* Floating Leader Tag */}
-          {leader && (
+          {/* Floating Camera Spotlight Tag */}
+          {focusedRow && (
             <div className="stage-leader-banner">
-              <span>CAMERA FOLLOWING LEADER</span>
+              <span>CAMERA SPOTLIGHT (5s CYCLE)</span>
               <b>
-                #1 {leader.avatar} {leader.name} · {leader.wpm} WPM ({leader.pct}%)
+                #{focusedRow.rank} {focusedRow.avatar} {focusedRow.name} · {focusedRow.wpm} WPM ({focusedRow.pct}%)
               </b>
             </div>
           )}

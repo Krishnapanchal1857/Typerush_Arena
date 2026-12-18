@@ -1412,6 +1412,31 @@ export class TypeRushEngine {
     this.cb.onScreenChange('setup');
   }
 
+  _makeNameSprite(label, colorHex = '#22e6ff') {
+    const cv = document.createElement('canvas');
+    cv.width = 256;
+    cv.height = 64;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = 'rgba(7, 5, 20, 0.82)';
+    ctx.strokeStyle = colorHex;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(6, 10, 244, 44, 12);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(label || '').slice(0, 16), 128, 33);
+    const tex = new THREE.CanvasTexture(cv);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(0, 2.7, 0);
+    sp.scale.set(4.6, 1.15, 1);
+    return sp;
+  }
+
   _startMP(d) {
     this.MPD = d;
     this.paused = false;
@@ -1439,6 +1464,7 @@ export class TypeRushEngine {
       const carColor = me ? (COLS[this.cfg.col] ?? COLS[0]) : p.color ? parseInt(p.color.replace('#', ''), 16) || COLS[i % 8] : COLS[(i + 2) % 8];
       const c = this.makeCar(carColor, me ? this.cfg.car : i % 4, me ? this.cfg : {});
       c.position.set(a.lane, 0, 0);
+      c.add(this._makeNameSprite(p.name, a.colorHex));
       this.cars.push(c);
       return a;
     });
@@ -1787,8 +1813,11 @@ export class TypeRushEngine {
         if (this.tick !== prevTick && this.tick % 3 === 0) {
           if (this.isSpectator) {
             const sorted = this.rs.slice().sort((a, b) => a.rank - b.rank);
+            const camIdx = this.rs.length ? Math.floor(performance.now() / 5000) % this.rs.length : 0;
+            const focused = this.rs[camIdx];
             this.cb.onSpectatorHud?.({
               time: (this.TIMED ? Math.max(0, this.DUR - this.tick / 60) : this.tick / 60).toFixed(1),
+              focusedId: focused?.id || null,
               rows: sorted.map((a) => ({
                 id: a.id,
                 rank: a.rank,
@@ -1835,7 +1864,7 @@ export class TypeRushEngine {
       if (!c) return;
       const p = this.MP ? a.rp : a.prev + (a.pos - a.prev) * al;
       c.position.z = this.WO - p;
-      if (this.state === 'race' && a !== this.human) this._passFx(a);
+      if (this.state === 'race' && this.human && a !== this.human) this._passFx(a);
       c.position.x =
         a.lane + ((a.bm = Math.max(0, (a.bm || 0) - dt)) > 0 ? Math.sin((a.bm / 0.5) * Math.PI) * 0.45 * (a.bd || 1) : 0);
       a.vs += (a.speed - a.vs) * 0.1;
@@ -1861,9 +1890,9 @@ export class TypeRushEngine {
     let focusRacer = this.human;
     if (!idle && this.state !== 'garage') {
       if (this.isSpectator && this.rs.length) {
-        focusRacer = this.rs.slice().sort((a, b) => a.rank - b.rank)[0];
-        const idx = this.rs.indexOf(focusRacer);
-        hc = this.cars[idx] || this.cars[0];
+        const camIdx = Math.floor(t / 5000) % this.rs.length;
+        focusRacer = this.rs[camIdx];
+        hc = this.cars[camIdx] || this.cars[0];
       } else {
         hc = this.cars[0];
       }

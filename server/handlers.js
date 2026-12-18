@@ -27,7 +27,7 @@ export function attach(socket, { rooms, flush, who, log }) {
   host('room:addBot', (c, i, d, n) => rooms.addBot(c, i, str(d?.tier, 12), n)); host('room:removeBot', (c, i, d, n) => rooms.removeBot(c, i, str(d?.botId, 16), n));
   host('room:kick', (c, i, d, n) => rooms.kick(c, i, str(d?.playerId, 16), n)); host('race:start', (c, i, d, n) => rooms.start(c, i, n));
   host('race:nitro', (c, i, d, n) => rooms.nitroReq(c, i, n)); host('room:rematch', (c, i, d, n) => rooms.requestRematch(c, i, n));
-  socket.on('race:keystrokes', guard('ks', null, (batch, cb) => { const { code, id } = me(); const r = code ? rooms.keystrokes(code, id, batch, Date.now()) : { err: 'no-room' }; ack(cb, r) }));
+  socket.on('race:keystrokes', guard('ks', null, (batch, cb) => { const { code, id } = me(); const r = code ? rooms.keystrokes(code, id, batch, Date.now()) : { err: 'no-room' }; ack(cb, r?.err === 'not-racing' ? { ok: true, ignored: true } : r) }));
   socket.on('room:leave', guard('any', null, () => { const { code, id } = me(); if (code) { rooms.leave(code, id, Date.now()); socket.leave(code); socket.data.code = null } }));
   socket.on('disconnect', () => { const { code, id } = me(); if (code) { rooms.disconnect(code, id, Date.now()); flush() } });
 }
