@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TypeRushEngine } from './engine/TypeRushEngine';
 import { getDefaultCfg, saveCfg } from './lib/shared';
-import { restoreSession } from './lib/api';
+import { restoreSession, checkDatabaseStatus } from './lib/api';
+import { getGlbMap, getGlbModel } from './lib/glbStorage';
+import AuthGate from './components/AuthGate';
 import HomeSetup from './components/HomeSetup';
 import RaceSetup from './components/RaceSetup';
 import TrackSelect from './components/TrackSelect';
@@ -10,6 +12,7 @@ import Settings from './components/Settings';
 import Hud from './components/Hud';
 import Results from './components/Results';
 import { MultiplayerLobby, RoomScreen } from './components/Multiplayer';
+import SpectatorStage from './components/SpectatorStage';
 import { LeaderboardScreen, ProfileScreen, SocialScreen } from './components/ProfileSocial';
 
 const INITIAL_HUD = {
@@ -17,6 +20,7 @@ const INITIAL_HUD = {
   pos: '1/1',
   wpm: 0,
   acc: '100%',
+  speedKmh: 0,
   nitroPct: 0,
   progPct: 0,
   chars: [],
@@ -32,10 +36,13 @@ export default function App() {
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
 
-  const initialJoin = new URLSearchParams(window.location.search).get('join');
-  const [showSplash, setShowSplash] = useState(!initialJoin);
-  const [screen, setScreen] = useState(initialJoin ? 'mp' : 'setup');
+  const params = new URLSearchParams(window.location.search);
+  const initialJoin = params.get('join');
+  const initialWatch = params.get('watch');
+  const [showSplash, setShowSplash] = useState(!initialJoin && !initialWatch);
+  const [screen, setScreen] = useState(initialWatch ? 'watch' : initialJoin ? 'mp' : 'setup');
   const [hud, setHud] = useState(INITIAL_HUD);
+  const [spectatorHud, setSpectatorHud] = useState(null);
   const [countdown, setCountdown] = useState('');
   const [fps, setFps] = useState(60);
   const [results, setResults] = useState(null);
@@ -54,6 +61,9 @@ export default function App() {
   });
   const [toast, setToast] = useState('');
   const [auth, setAuth] = useState({ user: null, tok: null });
+  const [authChecked, setAuthChecked] = useState(false);
+  const [dbConfigured, setDbConfigured] = useState(false);
+  const [offlineBypass, setOfflineBypass] = useState(false);
 
   const showToast = useCallback((msg, ms = 3500) => {
     setToast(msg);
@@ -79,8 +89,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    restoreSession().then((res) => {
+    Promise.all([restoreSession(), checkDatabaseStatus()]).then(([res, st]) => {
       setAuth(res);
+      if (res.user?.username) {
+        try {
+          localStorage.setItem('tra_name', res.user.username);
+        } catch {}
+      }
+      setDbConfigured(!!st.configured);
+      setAuthChecked(true);
       engineRef.current?.setAuthToken(res.tok);
     });
   }, []);
@@ -96,6 +113,7 @@ export default function App() {
           ...data,
           leaderboard: data.leaderboard || prev.leaderboard,
         })),
+      onSpectatorHud: (data) => setSpectatorHud(data),
       onCountdown: (c) => setCountdown(c),
       onResults: (r) => setResults(r),
       onRoomUpdate: (room, myId) => setRoomState({ room, myId }),
@@ -118,6 +136,9 @@ export default function App() {
       },
     });
     engineRef.current = engine;
+    if (initialWatch) {
+      engine.watchRoom(initialWatch);
+    }
     return () => {
       engine.destroy();
       engineRef.current = null;
@@ -155,14 +176,25 @@ export default function App() {
       {toast && <div className="toast">{toast}</div>}
 
       {screen === 'setup' && (
-        <HomeSetup
-          cfg={cfg}
-          showSplash={showSplash}
-          onDismissSplash={() => setShowSplash(false)}
-          onQuickPlay={() => engineRef.current?.startSolo()}
-          onModeSelect={handleModeSelect}
-          onNavigate={(s) => (s === 'gar' ? openGarage() : setScreen(s))}
-        />
+        !showSplash && authChecked && !auth.user && !offlineBypass && dbConfigured ? (
+          <AuthGate
+            dbConfigured={dbConfigured}
+            onAuthSuccess={(res) => {
+              setAuth(res);
+              engineRef.current?.setAuthToken(res.tok);
+            }}
+            onContinueOffline={() => setOfflineBypass(true)}
+          />
+        ) : (
+          <HomeSetup
+            cfg={cfg}
+            showSplash={showSplash}
+            onDismissSplash={() => setShowSplash(false)}
+            onQuickPlay={() => engineRef.current?.startSolo()}
+            onModeSelect={handleModeSelect}
+            onNavigate={(s) => (s === 'gar' ? openGarage() : setScreen(s))}
+          />
+        )
       )}
 
       {screen === 'rsetup' && (
@@ -184,10 +216,11 @@ export default function App() {
           hasMapGlb={hasMapGlb}
           pendingMapGlb={pendingMapGlb}
           onLoadMapGlb={(file) => engineRef.current?.loadMapGlb(file)}
-          onSelectSavedMap={(rec, clearPending) => {
+          onSelectSavedMap={async (rec, clearPending) => {
             if (!engineRef.current) return;
             if (clearPending) engineRef.current.pendingMapGlb = null;
-            engineRef.current.loadMapBuffer(rec.data, false);
+            const full = rec.data ? rec : await getGlbMap(rec.id);
+            if (full?.data) engineRef.current.loadMapBuffer(full.data, false);
           }}
           onClearMapGlb={() => engineRef.current?.clearMapGlb()}
           onToast={showToast}
@@ -203,10 +236,11 @@ export default function App() {
           hasGlb={hasGlb}
           pendingGlb={pendingGlb}
           onLoadGlb={(file) => engineRef.current?.loadGlb(file)}
-          onSelectSavedGlb={(rec, clearPending) => {
+          onSelectSavedGlb={async (rec, clearPending) => {
             if (!engineRef.current) return;
             if (clearPending) engineRef.current.pendingGlb = null;
-            engineRef.current.loadGlbBuffer(rec.data, false);
+            const full = rec.data ? rec : await getGlbModel(rec.id);
+            if (full?.data) engineRef.current.loadGlbBuffer(full.data, false);
           }}
           onClearGlb={() => engineRef.current?.clearGlb()}
           onToast={showToast}
@@ -228,7 +262,7 @@ export default function App() {
             try {
               if (val) sessionStorage.setItem('tra_admin', '1');
               else sessionStorage.removeItem('tra_admin');
-            } catch {}
+            } catch { }
           }}
           onDone={() => setScreen('setup')}
         />
@@ -274,9 +308,21 @@ export default function App() {
       {screen === 'mp' && (
         <MultiplayerLobby
           initialJoinCode={initialJoin ? initialJoin.toUpperCase().slice(0, 6) : ''}
+          user={auth.user}
           onCreateRoom={(name) => engineRef.current?.createRoom(name)}
           onJoinRoom={(code, name) => engineRef.current?.joinRoom(code, name)}
+          onWatchRoom={(code) => engineRef.current?.watchRoom(code)}
           onBack={() => setScreen('setup')}
+        />
+      )}
+
+      {screen === 'watch' && (
+        <SpectatorStage
+          room={roomState.room}
+          spectatorHud={spectatorHud}
+          countdown={countdown}
+          results={results}
+          onExit={() => engineRef.current?.leaveWatch()}
         />
       )}
 
@@ -305,7 +351,7 @@ export default function App() {
             engineRef.current?.setAuthToken(null);
             try {
               localStorage.removeItem('tra_tok');
-            } catch {}
+            } catch { }
           }}
           onOpenSocial={() => setScreen('soc')}
           onBack={() => setScreen('setup')}
@@ -326,7 +372,7 @@ export default function App() {
             try {
               localStorage.removeItem('tra_tok');
               localStorage.removeItem('tra_stats');
-            } catch {}
+            } catch { }
             setScreen('prof');
           }}
           onBack={() => setScreen('prof')}

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { TIERS, TN } from '../lib/shared';
 import { getServerUrl } from '../lib/api';
 
-export function MultiplayerLobby({ initialJoinCode, onCreateRoom, onJoinRoom, onBack }) {
+export function MultiplayerLobby({ initialJoinCode, user, onCreateRoom, onJoinRoom, onWatchRoom, onBack }) {
+  const lockedName = user?.username || '';
   const [name, setName] = useState(() => {
+    if (lockedName) return lockedName;
     try {
       return localStorage.getItem('tra_name') || '';
     } catch {
@@ -12,7 +14,12 @@ export function MultiplayerLobby({ initialJoinCode, onCreateRoom, onJoinRoom, on
   });
   const [code, setCode] = useState(initialJoinCode || '');
 
+  useEffect(() => {
+    if (lockedName) setName(lockedName);
+  }, [lockedName]);
+
   const saveName = (val) => {
+    if (lockedName) return;
     setName(val);
     try {
       localStorage.setItem('tra_name', val.trim());
@@ -24,11 +31,12 @@ export function MultiplayerLobby({ initialJoinCode, onCreateRoom, onJoinRoom, on
       <h1>Multiplayer</h1>
       <div className="card">
         <label>
-          Your name
+          {lockedName ? 'Your name (locked to account)' : 'Your name'}
           <input
             type="text"
             maxLength={16}
             value={name}
+            readOnly={!!lockedName}
             onChange={(e) => saveName(e.target.value)}
           />
         </label>
@@ -46,6 +54,9 @@ export function MultiplayerLobby({ initialJoinCode, onCreateRoom, onJoinRoom, on
         </label>
         <button className="g" onClick={() => onJoinRoom(code, name.trim())}>
           Join room
+        </button>
+        <button className="g" onClick={() => onWatchRoom(code)}>
+          Stage / Projector View (Watch Live)
         </button>
         <button className="g" onClick={onBack}>
           Back
@@ -86,6 +97,13 @@ export function RoomScreen({ room, myId, onCall, onLeave, onToast }) {
     window.location.origin +
     window.location.pathname +
     '?join=' +
+    room.code +
+    (sv ? '&server=' + encodeURIComponent(sv) : '');
+
+  const watchLink =
+    window.location.origin +
+    window.location.pathname +
+    '?watch=' +
     room.code +
     (sv ? '&server=' + encodeURIComponent(sv) : '');
 
@@ -154,6 +172,9 @@ export function RoomScreen({ room, myId, onCall, onLeave, onToast }) {
         <div className="gr">
           <button className="g" onClick={() => copyText(link)}>
             Copy link
+          </button>
+          <button className="g" onClick={() => copyText(watchLink)}>
+            Stage / Projector Link
           </button>
           <button className="g" onClick={() => copyText(room.code)}>
             Copy code

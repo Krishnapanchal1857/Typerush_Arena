@@ -8,6 +8,9 @@ export default function Settings({ cfg, updateCfg, isAdmin, onToggleAdmin, onDon
 
   const handleUnlock = () => {
     if (pin.trim() === ADMIN_PIN) {
+      try {
+        sessionStorage.setItem('tra_admin_pin', pin.trim());
+      } catch {}
       onToggleAdmin(true);
       setPin('');
       setAdminMsg('Admin mode unlocked. You can now add/remove .glb cars & maps.');

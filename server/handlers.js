@@ -15,6 +15,13 @@ export function attach(socket, { rooms, flush, who, log }) {
     const r = d?.token ? rooms.reconnect(str(d.code, 6).toUpperCase(), str(d.token, 64), Date.now()) : rooms.join(str(d?.code, 6), { userId, avatar: str(d?.avatar, 8), name: str(d?.name, 40), device: d?.device, color: str(d?.color, 9), carId: str(d?.carId, 16) }, Date.now());
     if (!r.err) bind(r); ack(cb, r); flush()
   }));
+  socket.on('room:watch', guard('any', null, (d, cb) => {
+    const c = str(d?.code, 6).toUpperCase(), room = rooms.s.get(c);
+    if (!room) { ack(cb, { err: 'no-room' }); return }
+    socket.join(c);
+    const cd = (room.state === 'countdown' || room.state === 'racing') ? { startAtServerMs: room.startAt, text: room.text, trackLen: room.trackLen, mode: room.settings.mode, durationSec: room.settings.durationSec, seed: room.seed } : null;
+    ack(cb, { ok: true, code: c, state: rooms.publicState(room), countdown: cd });
+  }));
   const host = (ev, fn) => socket.on(ev, guard('any', null, (d, cb) => { const { code, id } = me(); ack(cb, code ? fn(code, id, d, Date.now()) : { err: 'no-room' }) }));
   host('room:settings', (c, i, d, n) => rooms.settings(c, i, d || {}, n)); host('room:ready', (c, i, d, n) => rooms.ready(c, i, !!d?.ready, n));
   host('room:addBot', (c, i, d, n) => rooms.addBot(c, i, str(d?.tier, 12), n)); host('room:removeBot', (c, i, d, n) => rooms.removeBot(c, i, str(d?.botId, 16), n));

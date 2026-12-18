@@ -22,9 +22,9 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSign
   const [dbConfigured, setDbConfigured] = useState(false);
   const [username, setUsername] = useState(() => {
     try {
-      return localStorage.getItem('tra_name') || 'Racer';
+      return localStorage.getItem('tra_name') || '';
     } catch {
-      return 'Racer';
+      return '';
     }
   });
   const [msg, setMsg] = useState('');
@@ -34,7 +34,12 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSign
   }, []);
 
   useEffect(() => {
-    if (user?.username) setUsername(user.username);
+    if (user?.username) {
+      setUsername(user.username);
+      try {
+        localStorage.setItem('tra_name', user.username);
+      } catch {}
+    }
   }, [user?.username]);
 
   const s = loadStats();
@@ -48,28 +53,35 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSign
   const avatar = AV[cfg?.av | 0] || AV[0];
 
   const handleSaveName = async () => {
-    const clean = username.trim().slice(0, 16) || 'Racer';
-    setUsername(clean);
-    try {
-      localStorage.setItem('tra_name', clean);
-    } catch {}
+    const clean = username.trim().slice(0, 16);
+    if (!/^[A-Za-z0-9_ -]{3,16}$/.test(clean)) {
+      setMsg('Username must be 3-16 characters.');
+      return;
+    }
     if (dbConfigured && user && tok) {
       try {
-        setMsg(await saveUsername(tok, clean));
+        const resMsg = await saveUsername(tok, clean);
+        setMsg(resMsg);
+        if (resMsg === 'Username saved.') {
+          localStorage.setItem('tra_name', clean);
+        }
         return;
       } catch {
-        setMsg('Saved locally (could not sync to Neon)');
+        setMsg('Could not save username.');
         return;
       }
     }
-    setMsg('Driver profile saved!');
+    try {
+      localStorage.setItem('tra_name', clean);
+    } catch {}
+    setMsg('Driver name locked!');
   };
 
   const handleLogin = async () => {
     try {
       const res = await loginAccount(email, password);
       onAuthSuccess(res);
-      setMsg('Signed in to Neon DB!');
+      setMsg('Signed in!');
     } catch (e) {
       setMsg(e.message);
     }
@@ -79,7 +91,7 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSign
     try {
       const res = await registerAccount(email, password, username);
       onAuthSuccess(res);
-      setMsg('Account created in Neon DB!');
+      setMsg('Account created!');
     } catch (e) {
       setMsg(e.message);
     }
@@ -117,7 +129,7 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSign
                   borderRadius: 2,
                 }}
               >
-                {user ? 'NEON ONLINE' : 'ONLINE'}
+                ONLINE
               </span>
               <div style={{ fontSize: 20, fontWeight: 900, color: '#fff', fontStyle: 'italic' }}>
                 {username}
@@ -155,17 +167,24 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSign
           ))}
         </div>
 
-        <div className="gr">
-          <input
-            type="text"
-            maxLength={16}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="Driver name (3-16 chars)"
-            style={{ flex: 1 }}
-          />
-          <button onClick={handleSaveName}>Edit Name</button>
-        </div>
+        {user?.username || (!user && username) ? (
+          <div className="row" style={{ justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.04)', borderRadius: 8 }}>
+            <span>🔒 Driver Name (permanent)</span>
+            <b style={{ color: 'var(--cy)' }}>{user?.username || username}</b>
+          </div>
+        ) : (
+          <div className="gr">
+            <input
+              type="text"
+              maxLength={16}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="Set permanent driver name (3-16 chars)"
+              style={{ flex: 1 }}
+            />
+            <button onClick={handleSaveName}>Lock Name</button>
+          </div>
+        )}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
           <div className="asphalt-meta-box">
@@ -234,9 +253,9 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSign
           ))}
         </div>
 
-        <b>Neon Database Account</b>
+        <b>Cloud Account</b>
         {!dbConfigured ? (
-          <span className="sub">Set DATABASE_URL in .env and restart the server to enable Neon PostgreSQL accounts &amp; cloud sync.</span>
+          <span className="sub">Cloud sync is currently offline.</span>
         ) : user ? (
           <button
             className="g"
@@ -366,7 +385,7 @@ export function LeaderboardScreen({ cfg, onBack }) {
         )}
         {!dbConfigured && (
           <span className="sub">
-            Complete Daily Tasks to grow your 🔥 Streak and climb the local board. Add DATABASE_URL in .env for global Neon PostgreSQL rankings.
+            Complete Daily Tasks to grow your 🔥 Streak and climb the leaderboard.
           </span>
         )}
         <button className="g" onClick={onBack}>

@@ -11,11 +11,13 @@ create table if not exists public.users (
 );
 
 create table if not exists public.profiles (
-  id uuid primary key references public.users(id) on delete cascade,
+  id uuid primary key references users(id) on delete cascade,
   username text unique not null check (char_length(username) between 3 and 16 and username ~ '^[A-Za-z0-9_ -]+$'),
   avatar text not null default '🏎️' check (avatar in ('🏎️','🚀','🦊','🐉','⚡','🔥','👾','🎯')),
   created_at timestamptz not null default now()
 );
+
+create unique index if not exists profiles_username_lower_idx on public.profiles (lower(username));
 
 create table if not exists public.race_results (
   id bigint generated always as identity primary key,
@@ -44,10 +46,28 @@ create or replace view public.leaderboard as
   group by p.username, p.avatar;
 
 create table if not exists public.friendships (
-  requester uuid not null references public.users(id) on delete cascade,
-  addressee uuid not null references public.users(id) on delete cascade,
+  requester uuid not null references users(id) on delete cascade,
+  addressee uuid not null references users(id) on delete cascade,
   status text not null default 'pending' check (status in ('pending','accepted')),
   created_at timestamptz not null default now(),
   primary key (requester, addressee),
   check (requester <> addressee)
+);
+
+create table if not exists public.custom_cars (
+  id text primary key,
+  name text not null,
+  car_class text not null default 'S',
+  stars int not null default 5,
+  rank int not null default 4500,
+  flip180 boolean not null default false,
+  glb_data bytea not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.custom_maps (
+  id text primary key,
+  name text not null,
+  glb_data bytea not null,
+  created_at timestamptz not null default now()
 );

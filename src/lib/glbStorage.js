@@ -1,7 +1,32 @@
+import { checkDatabaseStatus, getServerUrl } from './api';
+
 const DB_NAME = 'typerush_models';
 const CAR_STORE = 'glb_models';
 const MAP_STORE = 'glb_maps';
 const DB_VERSION = 2;
+
+let _dbConfiguredPromise = null;
+function isServerDbEnabled() {
+  if (!_dbConfiguredPromise) {
+    _dbConfiguredPromise = checkDatabaseStatus()
+      .then((s) => !!s.configured)
+      .catch(() => false);
+  }
+  return _dbConfiguredPromise;
+}
+
+function apiBase() {
+  const s = getServerUrl();
+  return s === window.location.origin ? '' : s.replace(/\/$/, '');
+}
+
+function getAdminPin() {
+  try {
+    return sessionStorage.getItem('tra_admin_pin') || (import.meta.env.VITE_ADMIN_PIN || '1234').trim();
+  } catch {
+    return (import.meta.env.VITE_ADMIN_PIN || '1234').trim();
+  }
+}
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -23,11 +48,15 @@ function openDb() {
 async function listStore(storeName) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readonly');
-    const req = tx.objectStore(storeName).getAll();
+    const tx = db.transaction(STORE_NAME(storeName), 'readonly');
+    const req = tx.objectStore(STORE_NAME(storeName)).getAll();
     req.onsuccess = () => resolve(req.result || []);
     req.onerror = () => reject(req.error);
   });
+}
+
+function STORE_NAME(n) {
+  return n;
 }
 
 async function getStoreItem(storeName, id) {
@@ -41,8 +70,17 @@ async function getStoreItem(storeName, id) {
   });
 }
 
-async function saveStoreItem(storeName, prefix, name, buffer, extra = {}) {
+async function putStoreItem(storeName, record) {
   const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).put(record);
+    tx.oncomplete = () => resolve(record);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function saveStoreItem(storeName, prefix, name, buffer, extra = {}) {
   const record = {
     id: `${prefix}_${Date.now()}`,
     name: (name || 'Custom').trim().slice(0, 32) || 'Custom',
@@ -50,12 +88,7 @@ async function saveStoreItem(storeName, prefix, name, buffer, extra = {}) {
     createdAt: Date.now(),
     ...extra,
   };
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readwrite');
-    tx.objectStore(storeName).put(record);
-    tx.oncomplete = () => resolve(record);
-    tx.onerror = () => reject(tx.error);
-  });
+  return putStoreItem(storeName, record);
 }
 
 async function deleteStoreItem(storeName, id) {
@@ -68,30 +101,154 @@ async function deleteStoreItem(storeName, id) {
   });
 }
 
-export const listGlbModels = () => listStore(CAR_STORE);
-export const getGlbModel = (id) => getStoreItem(CAR_STORE, id);
-export const saveGlbModel = (name, buffer, meta = {}) =>
-  saveStoreItem(CAR_STORE, 'glb', name, buffer, {
+/* ---------- Cars (Neon PostgreSQL when configured, IndexedDB fallback) ---------- */
+export async function listGlbModels() {
+  if (await isServerDbEnabled()) {
+    try {
+      const r = await fetch(`${apiBase()}/api/cars`);
+      if (r.ok) return r.json();
+    } catch {}
+  }
+  return listStore(CAR_STORE);
+}
+
+export async function getGlbModel(id) {
+  if (!id) return null;
+  const cached = await getStoreItem(CAR_STORE, id).catch(() => null);
+  if (cached && cached.data) return cached;
+
+  if (await isServerDbEnabled()) {
+    const r = await fetch(`${apiBase()}/api/cars/${encodeURIComponent(id)}/glb`);
+    if (!r.ok) return null;
+    const data = await r.arrayBuffer();
+    const rec = { id, data };
+    putStoreItem(CAR_STORE, rec).catch(() => {});
+    return rec;
+  }
+  return cached;
+}
+
+export async function saveGlbModel(name, buffer, meta = {}) {
+  const payloadMeta = {
     carClass: meta.carClass || 'S',
     stars: meta.stars ?? 5,
     rank: meta.rank ?? 4500,
     flip180: !!meta.flip180,
-  });
+  };
+
+  if (await isServerDbEnabled()) {
+    const qs = new URLSearchParams({
+      name: (name || 'Custom Car').trim().slice(0, 32),
+      carClass: payloadMeta.carClass,
+      stars: String(payloadMeta.stars),
+      rank: String(payloadMeta.rank),
+      flip180: String(payloadMeta.flip180),
+    });
+    const r = await fetch(`${apiBase()}/api/admin/cars?${qs.toString()}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'x-admin-pin': getAdminPin(),
+      },
+      body: buffer,
+    });
+    if (!r.ok) throw new Error('Server upload failed');
+    const saved = await r.json();
+    const record = { ...saved, data: buffer };
+    putStoreItem(CAR_STORE, record).catch(() => {});
+    return record;
+  }
+
+  return saveStoreItem(CAR_STORE, 'glb', name, buffer, payloadMeta);
+}
+
 export async function updateGlbModel(id, patch) {
+  if (await isServerDbEnabled()) {
+    const r = await fetch(`${apiBase()}/api/admin/cars/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-pin': getAdminPin(),
+      },
+      body: JSON.stringify(patch),
+    });
+    if (!r.ok) throw new Error('Update failed');
+    return r.json();
+  }
+
   const existing = await getStoreItem(CAR_STORE, id);
   if (!existing) return null;
-  const updated = { ...existing, ...patch };
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(CAR_STORE, 'readwrite');
-    tx.objectStore(CAR_STORE).put(updated);
-    tx.oncomplete = () => resolve(updated);
-    tx.onerror = () => reject(tx.error);
-  });
+  return putStoreItem(CAR_STORE, { ...existing, ...patch });
 }
-export const deleteGlbModel = (id) => deleteStoreItem(CAR_STORE, id);
 
-export const listGlbMaps = () => listStore(MAP_STORE);
-export const getGlbMap = (id) => getStoreItem(MAP_STORE, id);
-export const saveGlbMap = (name, buffer) => saveStoreItem(MAP_STORE, 'map', name, buffer);
-export const deleteGlbMap = (id) => deleteStoreItem(MAP_STORE, id);
+export async function deleteGlbModel(id) {
+  if (await isServerDbEnabled()) {
+    const r = await fetch(`${apiBase()}/api/admin/cars/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { 'x-admin-pin': getAdminPin() },
+    });
+    if (!r.ok) throw new Error('Delete failed');
+  }
+  await deleteStoreItem(CAR_STORE, id).catch(() => {});
+}
+
+/* ---------- Maps (Neon PostgreSQL when configured, IndexedDB fallback) ---------- */
+export async function listGlbMaps() {
+  if (await isServerDbEnabled()) {
+    try {
+      const r = await fetch(`${apiBase()}/api/maps`);
+      if (r.ok) return r.json();
+    } catch {}
+  }
+  return listStore(MAP_STORE);
+}
+
+export async function getGlbMap(id) {
+  if (!id) return null;
+  const cached = await getStoreItem(MAP_STORE, id).catch(() => null);
+  if (cached && cached.data) return cached;
+
+  if (await isServerDbEnabled()) {
+    const r = await fetch(`${apiBase()}/api/maps/${encodeURIComponent(id)}/glb`);
+    if (!r.ok) return null;
+    const data = await r.arrayBuffer();
+    const rec = { id, data };
+    putStoreItem(MAP_STORE, rec).catch(() => {});
+    return rec;
+  }
+  return cached;
+}
+
+export async function saveGlbMap(name, buffer) {
+  if (await isServerDbEnabled()) {
+    const qs = new URLSearchParams({
+      name: (name || 'Custom Map').trim().slice(0, 32),
+    });
+    const r = await fetch(`${apiBase()}/api/admin/maps?${qs.toString()}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'x-admin-pin': getAdminPin(),
+      },
+      body: buffer,
+    });
+    if (!r.ok) throw new Error('Server upload failed');
+    const saved = await r.json();
+    const record = { ...saved, data: buffer };
+    putStoreItem(MAP_STORE, record).catch(() => {});
+    return record;
+  }
+
+  return saveStoreItem(MAP_STORE, 'map', name, buffer);
+}
+
+export async function deleteGlbMap(id) {
+  if (await isServerDbEnabled()) {
+    const r = await fetch(`${apiBase()}/api/admin/maps/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { 'x-admin-pin': getAdminPin() },
+    });
+    if (!r.ok) throw new Error('Delete failed');
+  }
+  await deleteStoreItem(MAP_STORE, id).catch(() => {});
+}

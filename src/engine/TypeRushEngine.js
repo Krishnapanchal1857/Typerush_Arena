@@ -48,6 +48,7 @@ export class TypeRushEngine {
     this.paused = false;
     this.pauseT0 = 0;
     this.MP = false;
+    this.isSpectator = false;
     this.MPD = null;
     this.TL = TRACK;
     this.TIMED = false;
@@ -374,6 +375,86 @@ export class TypeRushEngine {
     sl.rotation.x = -Math.PI / 2;
     sl.position.set(0, 0.02, 0);
     this.S.add(sl);
+
+    // Start & Finish Stadium Grandstands + Giant 3-Tier Winner's Podium + Checkered Flags
+    const stdDark = new THREE.MeshStandardMaterial({ color: 0x181530, roughness: 0.7, metalness: 0.3 });
+    const flagMat = new THREE.MeshBasicMaterial({ map: ft, side: THREE.DoubleSide });
+    const addArenaComplex = (zPos, podZPos) => {
+      const grp = new THREE.Group();
+
+      // Big & Wide Left & Right Grandstands (5 tall tiers, 76 units long)
+      [-1, 1].forEach((side) => {
+        for (let tier = 0; tier < 5; tier++) {
+          const stand = new THREE.Mesh(B(5.2, 2.4, 76), stdDark);
+          stand.position.set(side * (25 + tier * 4.4), 1.2 + tier * 2.4, zPos);
+          grp.add(stand);
+
+          const neonStrip = new THREE.Mesh(B(0.4, 0.4, 76), Bm(tier % 2 === 0 ? 0x22e6ff : 0xff2bd6));
+          neonStrip.position.set(side * (22.5 + tier * 4.4), 2.4 + tier * 2.4, zPos);
+          grp.add(neonStrip);
+        }
+        // Tall Floodlight towers
+        [-28, 0, 28].forEach((dz) => {
+          const pole = new THREE.Mesh(B(0.55, 19, 0.55), stdDark);
+          pole.position.set(side * 42, 9.5, zPos + dz);
+          grp.add(pole);
+          const lamp = new THREE.Mesh(B(4.2, 1.4, 0.7), Bm(0xfff6d6));
+          lamp.position.set(side * 40.5, 19.2, zPos + dz);
+          grp.add(lamp);
+        });
+      });
+
+      // Giant Wide 3-Tier Winner's Podium clearly visible beside the track
+      const podX = -17.4;
+      const podBase = new THREE.Mesh(B(9.2, 1.0, 15.6), stdDark);
+      podBase.position.set(podX, 0.5, podZPos);
+      grp.add(podBase);
+
+      const podTrim = new THREE.Mesh(B(9.3, 0.24, 15.7), Bm(0x22e6ff));
+      podTrim.position.set(podX, 1.05, podZPos);
+      grp.add(podTrim);
+
+      // 1st (Gold), 2nd (Silver), 3rd (Bronze)
+      const steps = [
+        { dz: 0, h: 4.2, c: 0xffd400, top: 0xffea70 },
+        { dz: -4.6, h: 3.0, c: 0xd8e2ef, top: 0xffffff },
+        { dz: 4.6, h: 2.2, c: 0xe08b46, top: 0xffb370 },
+      ];
+      steps.forEach((st) => {
+        const block = new THREE.Mesh(
+          B(6.6, st.h, 4.2),
+          new THREE.MeshStandardMaterial({ color: st.c, metalness: 0.7, roughness: 0.2 })
+        );
+        block.position.set(podX, 1.0 + st.h / 2, podZPos + st.dz);
+        grp.add(block);
+
+        const cap = new THREE.Mesh(B(6.7, 0.24, 4.3), Bm(st.top));
+        cap.position.set(podX, 1.0 + st.h + 0.1, podZPos + st.dz);
+        grp.add(cap);
+      });
+
+      // Podium Backdrop Arch
+      const archBack = new THREE.Mesh(B(0.6, 8.0, 14.8), stdDark);
+      archBack.position.set(podX - 4.1, 4.4, podZPos);
+      grp.add(archBack);
+      const archBar = new THREE.Mesh(B(0.7, 0.5, 15.0), Bm(0xff2bd6));
+      archBar.position.set(podX - 4.0, 8.3, podZPos);
+      grp.add(archBar);
+
+      // Checkered flags atop the gantry
+      [-9, -3, 3, 9].forEach((fx) => {
+        const fpole = new THREE.Mesh(B(0.16, 3.6, 0.16), Bm(0xffffff));
+        fpole.position.set(fx, 10.8, zPos);
+        grp.add(fpole);
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.5), flagMat);
+        flag.position.set(fx + 1.3, 11.8, zPos);
+        grp.add(flag);
+      });
+
+      this.S.add(grp);
+    };
+    addArenaComplex(0, -10);
+    addArenaComplex(-TRACK, -TRACK + 6);
 
     // Mountain tunnel
     this.TUN = new THREE.Group();
@@ -1057,6 +1138,7 @@ export class TypeRushEngine {
       pos: `${h.rank}/${this.rs.length}`,
       wpm: Math.round(h.wpm),
       acc: `${pt}%`,
+      speedKmh: Math.round((h.speed || 0) * 2.2),
       nitroPct: h.nt > 0 ? h.nt / 1.8 : h.nitro,
       progPct: this.TIMED ? Math.min(100, this.tick / (this.DUR * 0.6)) : Math.min(100, (h.pos / (this.MP ? this.TL : TRACK)) * 100),
       chars,
@@ -1183,6 +1265,15 @@ export class TypeRushEngine {
     s.on('room:state', (st) => {
       this.RM = st;
       if (!this.MP) return;
+      if (this.isSpectator) {
+        if (st.state === 'lobby') {
+          this.state = 'idle';
+          this.cb.onResults?.(null);
+        }
+        this.cb.onRoomUpdate(st, null);
+        this.cb.onScreenChange('watch');
+        return;
+      }
       if (st.state === 'lobby') {
         this.state = 'idle';
         this.cb.onScreenChange('room');
@@ -1275,6 +1366,39 @@ export class TypeRushEngine {
     }
   }
 
+  watchRoom(code) {
+    const cleanCode = String(code || '').trim().toUpperCase().slice(0, 6);
+    this._mpConn()
+      .then(() => {
+        this.sock.emit('room:watch', { code: cleanCode }, (r) => {
+          if (!r || r.err) {
+            this.cb.onToast(ERROR_MESSAGES[r?.err] || r?.err || 'Room not found');
+            return;
+          }
+          this.isSpectator = true;
+          this.MP = true;
+          this.myId = null;
+          this.RM = r.state;
+          this.cb.onResults?.(null);
+          this.cb.onRoomUpdate(this.RM, null);
+          this.cb.onScreenChange('watch');
+          if (r.countdown) {
+            this._startMP(r.countdown);
+          }
+        });
+      })
+      .catch(() => this.cb.onToast(this._srvMsg()));
+  }
+
+  leaveWatch() {
+    this.isSpectator = false;
+    this.MP = false;
+    this.MPD = null;
+    this.state = 'idle';
+    this.cb.onResults?.(null);
+    this.cb.onScreenChange('setup');
+  }
+
   mpLeave() {
     try {
       if (this.sock) this.sock.emit('room:leave');
@@ -1300,20 +1424,25 @@ export class TypeRushEngine {
     this.text = d.text;
     this.theme(this.RM.settings.trackId);
 
-    const ps = this.RM.players.slice().sort((a, b) => (b.id === this.myId ? 1 : 0) - (a.id === this.myId ? 1 : 0));
+    const ps = this.isSpectator
+      ? this.RM.players.slice()
+      : this.RM.players.slice().sort((a, b) => (b.id === this.myId ? 1 : 0) - (a.id === this.myId ? 1 : 0));
     this.rs = ps.map((p, i) => {
       const a = this._mk(p.name, i, p.isBot);
       a.id = p.id;
+      a.avatar = p.avatar || '';
+      a.colorHex = p.color || '#' + COLS[i % 8].toString(16).padStart(6, '0');
       a.q = [];
       a.rp = 0;
       a.lane = (LANES[i] - 3.5) * 3;
-      const me = p.id === this.myId;
-      const c = this.makeCar(me ? (COLS[this.cfg.col] ?? COLS[0]) : COLS[(i + 2) % 8], me ? this.cfg.car : i % 4, me ? this.cfg : {});
+      const me = !this.isSpectator && p.id === this.myId;
+      const carColor = me ? (COLS[this.cfg.col] ?? COLS[0]) : p.color ? parseInt(p.color.replace('#', ''), 16) || COLS[i % 8] : COLS[(i + 2) % 8];
+      const c = this.makeCar(carColor, me ? this.cfg.car : i % 4, me ? this.cfg : {});
       c.position.set(a.lane, 0, 0);
       this.cars.push(c);
       return a;
     });
-    this.human = this.rs[0];
+    this.human = this.isSpectator ? null : this.rs[0];
     this.tick = 0;
     this.q = [];
     this.nq = false;
@@ -1324,8 +1453,8 @@ export class TypeRushEngine {
     });
     this.cdT = (d.startAtServerMs - this._sNow()) / 1000 + 1.2;
     this.state = 'countdown';
-    this.cb.onScreenChange('race');
-    this._emitHud(true);
+    this.cb.onScreenChange(this.isSpectator ? 'watch' : 'race');
+    if (!this.isSpectator) this._emitHud(true);
   }
 
   _onSnap(arr) {
@@ -1400,18 +1529,20 @@ export class TypeRushEngine {
     this.state = 'done';
     this.paused = false;
     this.cb.onPauseChange(false, true);
-    const m = res.find((a) => a.id === this.myId);
-    if (m) {
-      saveStat(res[0].id === this.myId, m.wpm, m.accuracy, m.correct, m.correct + m.errors);
-      recordRaceForDaily(m.wpm, m.accuracy);
+    if (!this.isSpectator) {
+      const m = res.find((a) => a.id === this.myId);
+      if (m) {
+        saveStat(res[0].id === this.myId, m.wpm, m.accuracy, m.correct, m.correct + m.errors);
+        recordRaceForDaily(m.wpm, m.accuracy);
+      }
     }
     this.cb.onResults({
-      winnerText: res[0].id === this.myId ? 'You win!' : `${res[0].name} wins`,
+      winnerText: !this.isSpectator && res[0].id === this.myId ? 'You win!' : `${res[0].name} wins`,
       rows: res,
       myId: this.myId,
       isMp: true,
     });
-    this.cb.onScreenChange('res');
+    this.cb.onScreenChange(this.isSpectator ? 'watch' : 'res');
   }
 
   /* ---------- Visual Effects & Main Loop ---------- */
@@ -1647,14 +1778,35 @@ export class TypeRushEngine {
     }
 
     if (this.MP) this.qt.length = 0;
-    if (this.MP && this.human) {
+    if (this.MP && (this.human || (this.isSpectator && this.rs.length)) && this.MPD) {
       const prevTick = this.tick;
       this.tick = Math.max(0, Math.floor((this._sNow() - this.MPD.startAtServerMs) * 0.06));
       this._mpInterp(performance.now());
       if (this.state === 'race') {
-        this._mpDrain();
+        if (!this.isSpectator && this.human) this._mpDrain();
         if (this.tick !== prevTick && this.tick % 3 === 0) {
-          this._emitHud(false);
+          if (this.isSpectator) {
+            const sorted = this.rs.slice().sort((a, b) => a.rank - b.rank);
+            this.cb.onSpectatorHud?.({
+              time: (this.TIMED ? Math.max(0, this.DUR - this.tick / 60) : this.tick / 60).toFixed(1),
+              rows: sorted.map((a) => ({
+                id: a.id,
+                rank: a.rank,
+                name: a.name,
+                avatar: a.avatar || '🏎️',
+                colorHex: a.colorHex || '#22e6ff',
+                wpm: Math.round(a.wpm),
+                acc: a.accPct ?? 100,
+                pct: this.TIMED
+                  ? Math.min(100, Math.round((this.tick / (this.DUR * 0.6))))
+                  : Math.min(100, Math.round((a.pos / (this.TL || TRACK)) * 100)),
+                nitro: a.nt > 0,
+                finished: a.fin >= 0,
+              })),
+            });
+          } else {
+            this._emitHud(false);
+          }
         }
       }
     }
@@ -1705,7 +1857,17 @@ export class TypeRushEngine {
     });
 
     const idle = this.state === 'idle';
-    const hc = this.state === 'garage' || idle ? null : this.cars[0];
+    let hc = null;
+    let focusRacer = this.human;
+    if (!idle && this.state !== 'garage') {
+      if (this.isSpectator && this.rs.length) {
+        focusRacer = this.rs.slice().sort((a, b) => a.rank - b.rank)[0];
+        const idx = this.rs.indexOf(focusRacer);
+        hc = this.cars[idx] || this.cars[0];
+      } else {
+        hc = this.cars[0];
+      }
+    }
     if (idle) {
       this.cars.forEach((c) => (c.visible = false));
       if (!this.heroCar) this.refreshHeroCar();
@@ -1737,15 +1899,15 @@ export class TypeRushEngine {
       this.cam.updateProjectionMatrix();
     }
     if (hc) {
-      const sp = this.human ? this.human.speed : 0;
-      const nt = this.human && this.human.nt > 0;
+      const sp = focusRacer ? focusRacer.speed : 0;
+      const nt = focusRacer && focusRacer.nt > 0;
       const mob = this.cam.userData.mob;
       const sh = this.cfg.rm || this.paused ? 0 : nt ? 0.06 : sp > 60 ? 0.02 : 0;
       if (this.state === 'countdown') {
         const k = this.cfg.rm ? 0 : Math.max(0, (this.cdT - 0.2) / 4);
         this.cp.set(hc.position.x + Math.sin(k * 3) * 16 * k, 3 + 7 * k, hc.position.z + 9 + 16 * k);
         this.ct.copy(hc.position);
-      } else if (this.human.fin >= 0) {
+      } else if (focusRacer && focusRacer.fin >= 0) {
         const an = t / 1700;
         this.cp.set(hc.position.x + Math.sin(an) * 9, 2.4, hc.position.z + Math.cos(an) * 9);
         this.ct.set(hc.position.x, 0.9, hc.position.z);

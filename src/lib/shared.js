@@ -32,14 +32,14 @@ export const COLS = [
 ];
 
 export const CT = [
-  { n: 'Mitsubishi Lancer Evo X', cls: 'D', rank: 1031, stars: 3, s: [0.98, 0.98, 0.98], w: 1 },
-  { n: 'Chevrolet Camaro LT', cls: 'D', rank: 1238, stars: 3, s: [1.04, 0.94, 1.04], w: 0 },
-  { n: 'BMW Z4 LCI E89', cls: 'D', rank: 1111, stars: 3, s: [0.96, 0.9, 1.02], w: 0 },
-  { n: 'Nissan 370Z Nismo', cls: 'C', rank: 1640, stars: 4, s: [1.0, 0.92, 1.04], w: 1 },
-  { n: 'Apex GT', cls: 'C', rank: 1890, stars: 4, s: [1, 1, 1], w: 0 },
-  { n: 'Vortex R', cls: 'B', rank: 2450, stars: 4, s: [1.08, 0.84, 1.08], w: 1 },
-  { n: 'Titan RS', cls: 'A', rank: 3120, stars: 5, s: [1.04, 0.96, 1.06], w: 1 },
-  { n: 'Phantom Hyper', cls: 'S', rank: 4280, stars: 6, s: [0.98, 0.86, 1.15], w: 1 },
+  { n: 'Mitsubishi Lancer Evo X', cls: 'D', rank: 1031, stars: 2, s: [0.98, 0.98, 0.98], w: 1 },
+  { n: 'Chevrolet Camaro LT', cls: 'D', rank: 1238, stars: 2, s: [1.04, 0.94, 1.04], w: 0 },
+  { n: 'BMW Z4 LCI E89', cls: 'D', rank: 1111, stars: 2, s: [0.96, 0.9, 1.02], w: 0 },
+  { n: 'Nissan 370Z Nismo', cls: 'D', rank: 1640, stars: 2, s: [1.0, 0.92, 1.04], w: 1 },
+  { n: 'Apex GT', cls: 'D', rank: 1890, stars: 2, s: [1, 1, 1], w: 0 },
+  { n: 'Vortex R', cls: 'D', rank: 2450, stars: 2, s: [1.08, 0.84, 1.08], w: 1 },
+  { n: 'Titan RS', cls: 'D', rank: 3120, stars: 2, s: [1.04, 0.96, 1.06], w: 1 },
+  { n: 'Phantom Hyper', cls: 'D', rank: 4280, stars: 2, s: [0.98, 0.86, 1.15], w: 1 },
 ];
 
 export const TR = {

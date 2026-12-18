@@ -37,7 +37,7 @@ const corsFor = (req) => {
   const o = req.headers.origin;
   return {
     'access-control-allow-origin': ORIGIN.includes('*') ? '*' : ORIGIN.includes(o) ? o : ORIGIN[0],
-    'access-control-allow-headers': 'authorization, content-type',
+    'access-control-allow-headers': 'authorization, content-type, x-admin-pin',
     'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
     vary: 'Origin',
   };
@@ -64,6 +64,26 @@ const readBody = (req) =>
     });
     req.on('error', reject);
   });
+
+const readBinaryBody = (req, maxBytes = 32 * 1024 * 1024) =>
+  new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > maxBytes) {
+        reject(new Error('too-large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+
+const ADMIN_PIN = (process.env.VITE_ADMIN_PIN || process.env.ADMIN_PIN || '1234').trim();
+const isAdminReq = (req) => String(req.headers['x-admin-pin'] || '').trim() === ADMIN_PIN;
 
 const authFromReq = (req) => verifyToken((req.headers.authorization || '').replace(/^Bearer /, ''));
 
@@ -122,16 +142,15 @@ async function handleApi(req, res, urlPath) {
       const { email, password, username } = await readBody(req);
       const em = String(email || '').trim().toLowerCase();
       const pw = String(password || '');
+      const cleanName = String(username || '').trim();
+      if (!/^[A-Za-z0-9_ -]{3,16}$/.test(cleanName)) {
+        sendJson(res, h, 400, { error: 'Username must be 3-16 characters (letters, numbers, spaces, _ or -).' });
+        return true;
+      }
       if (!em.includes('@') || pw.length < 6) {
         sendJson(res, h, 400, { error: 'Enter a valid email and password (6+ chars).' });
         return true;
       }
-      const baseName = String(username || em.split('@')[0] || 'Racer')
-        .replace(/[^A-Za-z0-9_ -]/g, '')
-        .trim()
-        .slice(0, 12) || 'Racer';
-      const uniqueName = `${baseName}${Math.floor(100 + Math.random() * 900)}`.slice(0, 16);
-      const pwHash = hashPassword(pw);
 
       const existing = await pool.query('select id from public.users where email = $1', [em]);
       if (existing.rows.length) {
@@ -139,17 +158,27 @@ async function handleApi(req, res, urlPath) {
         return true;
       }
 
+      const nameTaken = await pool.query('select id from public.profiles where lower(username) = lower($1)', [cleanName]);
+      if (nameTaken.rows.length) {
+        sendJson(res, h, 409, { error: 'That username is already taken. Please choose another.' });
+        return true;
+      }
+
+      const pwHash = hashPassword(pw);
       const uRes = await pool.query(
         'insert into public.users (email, password_hash) values ($1, $2) returning id, email',
         [em, pwHash]
       );
       const u = uRes.rows[0];
-      await pool.query(
-        'insert into public.profiles (id, username) values ($1, $2) on conflict do nothing',
-        [u.id, uniqueName]
-      );
+      try {
+        await pool.query('insert into public.profiles (id, username) values ($1, $2)', [u.id, cleanName]);
+      } catch (e) {
+        await pool.query('delete from public.users where id = $1', [u.id]).catch(() => {});
+        sendJson(res, h, 409, { error: 'That username is already taken. Please choose another.' });
+        return true;
+      }
       const token = signToken(u.id, u.email);
-      sendJson(res, h, 200, { token, user: { id: u.id, email: u.email, username: uniqueName } });
+      sendJson(res, h, 200, { token, user: { id: u.id, email: u.email, username: cleanName } });
       return true;
     }
 
@@ -199,6 +228,11 @@ async function handleApi(req, res, urlPath) {
         sendJson(res, h, 401, { error: 'unauthorized' });
         return true;
       }
+      const existingProf = await pool.query('select username from public.profiles where id = $1', [auth.id]);
+      if (existingProf.rows.length && existingProf.rows[0].username) {
+        sendJson(res, h, 403, { error: 'Username is permanent and cannot be changed.' });
+        return true;
+      }
       const { username } = await readBody(req);
       const name = String(username || '').trim();
       if (!/^[A-Za-z0-9_ -]{3,16}$/.test(name)) {
@@ -206,14 +240,10 @@ async function handleApi(req, res, urlPath) {
         return true;
       }
       try {
-        await pool.query(
-          `insert into public.profiles (id, username) values ($1, $2)
-           on conflict (id) do update set username = excluded.username`,
-          [auth.id, name]
-        );
+        await pool.query('insert into public.profiles (id, username) values ($1, $2)', [auth.id, name]);
         sendJson(res, h, 200, { ok: true, username: name });
       } catch (e) {
-        if (e.code === '23505') sendJson(res, h, 409, { error: 'That username is taken.' });
+        if (e.code === '23505') sendJson(res, h, 409, { error: 'That username is already taken.' });
         else sendJson(res, h, 400, { error: 'Could not save username.' });
       }
       return true;
@@ -358,6 +388,127 @@ async function handleApi(req, res, urlPath) {
         raceResults,
         friendships,
       });
+      return true;
+    }
+
+    if (urlPath === '/api/cars' && req.method === 'GET') {
+      const r = await pool.query(
+        'select id, name, car_class as "carClass", stars, rank, flip180, created_at as "createdAt" from public.custom_cars order by created_at asc'
+      );
+      sendJson(res, h, 200, r.rows);
+      return true;
+    }
+
+    if (urlPath.startsWith('/api/cars/') && urlPath.endsWith('/glb') && req.method === 'GET') {
+      const id = decodeURIComponent(urlPath.slice('/api/cars/'.length, -'/glb'.length));
+      const r = await pool.query('select glb_data from public.custom_cars where id = $1', [id]);
+      if (!r.rows.length) {
+        sendJson(res, h, 404, { error: 'not-found' });
+        return true;
+      }
+      res.writeHead(200, { ...h, 'content-type': 'model/gltf-binary', 'cache-control': 'public, max-age=3600' });
+      res.end(r.rows[0].glb_data);
+      return true;
+    }
+
+    if (urlPath === '/api/admin/cars' && req.method === 'POST') {
+      if (!isAdminReq(req)) {
+        sendJson(res, h, 403, { error: 'forbidden' });
+        return true;
+      }
+      const q = new URL(req.url, 'http://localhost').searchParams;
+      const id = 'glb_' + Date.now();
+      const name = (q.get('name') || 'Custom Car').trim().slice(0, 32) || 'Custom Car';
+      const carClass = ['D', 'C', 'B', 'A', 'S'].includes(q.get('carClass')) ? q.get('carClass') : 'S';
+      const stars = Math.max(1, Math.min(6, +(q.get('stars') || 5)));
+      const rank = Math.max(100, Math.min(9999, +(q.get('rank') || 4500)));
+      const flip180 = q.get('flip180') === 'true';
+      const buf = await readBinaryBody(req);
+      await pool.query(
+        'insert into public.custom_cars (id, name, car_class, stars, rank, flip180, glb_data) values ($1,$2,$3,$4,$5,$6,$7)',
+        [id, name, carClass, stars, rank, flip180, buf]
+      );
+      sendJson(res, h, 200, { id, name, carClass, stars, rank, flip180 });
+      return true;
+    }
+
+    if (urlPath.startsWith('/api/admin/cars/') && req.method === 'PATCH') {
+      if (!isAdminReq(req)) {
+        sendJson(res, h, 403, { error: 'forbidden' });
+        return true;
+      }
+      const id = decodeURIComponent(urlPath.slice('/api/admin/cars/'.length));
+      const { name, carClass, stars, rank, flip180 } = await readBody(req);
+      const r = await pool.query(
+        `update public.custom_cars
+         set name = coalesce($2, name),
+             car_class = coalesce($3, car_class),
+             stars = coalesce($4, stars),
+             rank = coalesce($5, rank),
+             flip180 = coalesce($6, flip180)
+         where id = $1
+         returning id, name, car_class as "carClass", stars, rank, flip180`,
+        [id, name || null, carClass || null, stars ?? null, rank ?? null, flip180 ?? null]
+      );
+      if (!r.rows.length) {
+        sendJson(res, h, 404, { error: 'not-found' });
+        return true;
+      }
+      sendJson(res, h, 200, r.rows[0]);
+      return true;
+    }
+
+    if (urlPath.startsWith('/api/admin/cars/') && req.method === 'DELETE') {
+      if (!isAdminReq(req)) {
+        sendJson(res, h, 403, { error: 'forbidden' });
+        return true;
+      }
+      const id = decodeURIComponent(urlPath.slice('/api/admin/cars/'.length));
+      await pool.query('delete from public.custom_cars where id = $1', [id]);
+      sendJson(res, h, 200, { ok: true });
+      return true;
+    }
+
+    if (urlPath === '/api/maps' && req.method === 'GET') {
+      const r = await pool.query('select id, name, created_at as "createdAt" from public.custom_maps order by created_at asc');
+      sendJson(res, h, 200, r.rows);
+      return true;
+    }
+
+    if (urlPath.startsWith('/api/maps/') && urlPath.endsWith('/glb') && req.method === 'GET') {
+      const id = decodeURIComponent(urlPath.slice('/api/maps/'.length, -'/glb'.length));
+      const r = await pool.query('select glb_data from public.custom_maps where id = $1', [id]);
+      if (!r.rows.length) {
+        sendJson(res, h, 404, { error: 'not-found' });
+        return true;
+      }
+      res.writeHead(200, { ...h, 'content-type': 'model/gltf-binary', 'cache-control': 'public, max-age=3600' });
+      res.end(r.rows[0].glb_data);
+      return true;
+    }
+
+    if (urlPath === '/api/admin/maps' && req.method === 'POST') {
+      if (!isAdminReq(req)) {
+        sendJson(res, h, 403, { error: 'forbidden' });
+        return true;
+      }
+      const q = new URL(req.url, 'http://localhost').searchParams;
+      const id = 'map_' + Date.now();
+      const name = (q.get('name') || 'Custom Map').trim().slice(0, 32) || 'Custom Map';
+      const buf = await readBinaryBody(req);
+      await pool.query('insert into public.custom_maps (id, name, glb_data) values ($1,$2,$3)', [id, name, buf]);
+      sendJson(res, h, 200, { id, name });
+      return true;
+    }
+
+    if (urlPath.startsWith('/api/admin/maps/') && req.method === 'DELETE') {
+      if (!isAdminReq(req)) {
+        sendJson(res, h, 403, { error: 'forbidden' });
+        return true;
+      }
+      const id = decodeURIComponent(urlPath.slice('/api/admin/maps/'.length));
+      await pool.query('delete from public.custom_maps where id = $1', [id]);
+      sendJson(res, h, 200, { ok: true });
       return true;
     }
   } catch (err) {
