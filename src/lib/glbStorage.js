@@ -263,11 +263,28 @@ export async function syncLocalCarsToServer(targetBase = '') {
   }
   const local = await listStore(CAR_STORE);
   const remoteRes = await fetch(`${base}/api/cars`);
-  const remote = remoteRes.ok ? await remoteRes.json() : [];
-  const remoteNames = new Set(remote.map((r) => (r.name || '').toLowerCase()));
+  if (!remoteRes.ok) {
+    throw new Error(`Could not fetch cars from server (${remoteRes.status})`);
+  }
+  const remote = await remoteRes.json();
+  const remoteNames = new Set(remote.map((r) => (r.name || '').trim().toLowerCase()));
   let uploaded = 0;
+  let skippedExisting = 0;
+  let skippedNoData = 0;
   for (const item of local) {
-    if (!item?.data || remoteNames.has((item.name || '').toLowerCase())) continue;
+    const hasBytes =
+      item?.data &&
+      (item.data instanceof ArrayBuffer || ArrayBuffer.isView(item.data)) &&
+      item.data.byteLength > 0;
+    if (!hasBytes) {
+      skippedNoData++;
+      continue;
+    }
+    const key = (item.name || '').trim().toLowerCase();
+    if (key && remoteNames.has(key)) {
+      skippedExisting++;
+      continue;
+    }
     const qs = new URLSearchParams({
       name: (item.name || 'Custom Car').trim().slice(0, 32),
       carClass: item.carClass || 'S',
@@ -284,9 +301,16 @@ export async function syncLocalCarsToServer(targetBase = '') {
       body: item.data,
     });
     if (!r.ok) throw new Error(`Upload failed (${r.status}) — check Admin PIN`);
+    if (key) remoteNames.add(key);
     uploaded++;
   }
-  return { totalLocal: local.length, uploaded };
+  return {
+    totalLocal: local.length,
+    uploaded,
+    skippedExisting,
+    skippedNoData,
+    totalRemote: remote.length,
+  };
 }
 
 export async function syncLocalMapsToServer() {
@@ -295,12 +319,33 @@ export async function syncLocalMapsToServer() {
   }
   const local = await listStore(MAP_STORE);
   const remote = await listGlbMaps();
-  const remoteNames = new Set(remote.map((r) => (r.name || '').toLowerCase()));
+  const remoteNames = new Set(remote.map((r) => (r.name || '').trim().toLowerCase()));
   let uploaded = 0;
+  let skippedExisting = 0;
+  let skippedNoData = 0;
   for (const item of local) {
-    if (!item?.data || remoteNames.has((item.name || '').toLowerCase())) continue;
+    const hasBytes =
+      item?.data &&
+      (item.data instanceof ArrayBuffer || ArrayBuffer.isView(item.data)) &&
+      item.data.byteLength > 0;
+    if (!hasBytes) {
+      skippedNoData++;
+      continue;
+    }
+    const key = (item.name || '').trim().toLowerCase();
+    if (key && remoteNames.has(key)) {
+      skippedExisting++;
+      continue;
+    }
     await saveGlbMap(item.name, item.data);
+    if (key) remoteNames.add(key);
     uploaded++;
   }
-  return { totalLocal: local.length, uploaded };
+  return {
+    totalLocal: local.length,
+    uploaded,
+    skippedExisting,
+    skippedNoData,
+    totalRemote: remote.length,
+  };
 }

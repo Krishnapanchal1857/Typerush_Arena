@@ -279,7 +279,16 @@ export default function Garage({
                   try {
                     const res = await syncLocalCarsToServer();
                     refreshSaved();
-                    onToast(`Synced ${res.uploaded} of ${res.totalLocal} local cars to database!`);
+                    if (res.uploaded === 0 && res.skippedExisting > 0 && res.skippedNoData === 0) {
+                      onToast(`All ${res.skippedExisting} cars are already synced in database!`);
+                    } else {
+                      onToast(
+                        `Synced ${res.uploaded} of ${res.totalLocal} cars` +
+                          (res.skippedExisting ? ` (${res.skippedExisting} already in DB)` : '') +
+                          (res.skippedNoData ? ` (${res.skippedNoData} empty)` : '') +
+                          '!'
+                      );
+                    }
                   } catch (e) {
                     onToast(e.message || 'Sync failed');
                   }
@@ -293,7 +302,16 @@ export default function Garage({
                   try {
                     onToast('Uploading local cars to Render…');
                     const res = await syncLocalCarsToServer('https://typerush-arena.onrender.com');
-                    onToast(`Uploaded ${res.uploaded} of ${res.totalLocal} cars to Render!`);
+                    if (res.uploaded === 0 && res.skippedExisting > 0 && res.skippedNoData === 0) {
+                      onToast(`All ${res.skippedExisting} cars are already on Render (${res.totalRemote} total)!`);
+                    } else {
+                      onToast(
+                        `Uploaded ${res.uploaded} of ${res.totalLocal} cars to Render` +
+                          (res.skippedExisting ? ` (${res.skippedExisting} already on Render)` : '') +
+                          (res.skippedNoData ? ` (${res.skippedNoData} empty)` : '') +
+                          '!'
+                      );
+                    }
                   } catch (e) {
                     onToast(e.message || 'Render upload failed');
                   }
