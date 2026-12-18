@@ -280,7 +280,7 @@ async function handleApi(req, res, urlPath) {
       const diffParam = parsedUrl.searchParams.get('difficulty') || 'all';
       const validModes = ['passage', 'timed'];
       const validDiffs = ['easy', 'medium', 'hard', 'expert'];
-      const conds = ['not r.dnf', 'r.players >= 2'];
+      const conds = ['not r.dnf'];
       const params = [];
       if (validModes.includes(modeParam)) {
         params.push(modeParam);
@@ -290,17 +290,53 @@ async function handleApi(req, res, urlPath) {
         params.push(diffParam);
         conds.push(`r.difficulty = $${params.length}`);
       }
+      const isAll = params.length === 0;
+      const joinType = isAll ? 'left join' : 'join';
       const r = await pool.query(
-        `select p.username, p.avatar, max(r.wpm)::int as best_wpm, round(avg(r.accuracy))::int as avg_accuracy, count(*)::int as races, count(*) filter (where r.rank = 1)::int as wins
-         from public.race_results r
-         join public.profiles p on p.id = r.user_id
-         where ${conds.join(' and ')}
-         group by p.username, p.avatar
-         order by best_wpm desc, wins desc
-         limit 20`,
+        `select p.username, p.avatar,
+                coalesce(p.streak, 0)::int as streak,
+                coalesce(max(r.wpm), 0)::int as best_wpm,
+                round(avg(r.accuracy))::int as avg_accuracy,
+                count(r.id)::int as races,
+                count(r.id) filter (where r.rank = 1)::int as wins
+         from public.profiles p
+         ${joinType} public.race_results r on r.user_id = p.id and ${conds.join(' and ')}
+         group by p.username, p.avatar, p.streak
+         order by best_wpm desc, wins desc, streak desc
+         limit 50`,
         params
       );
       sendJson(res, h, 200, r.rows);
+      return true;
+    }
+
+    if (urlPath === '/api/races/record' && req.method === 'POST') {
+      const auth = authFromReq(req);
+      if (!auth) {
+        sendJson(res, h, 401, { error: 'unauthorized' });
+        return true;
+      }
+      const body = await readBody(req);
+      const wpm = Math.max(0, Math.min(250, Number(body.wpm) || 0));
+      const accuracy = Math.max(0, Math.min(100, Number(body.accuracy) || 100));
+      const rank = Math.max(1, Math.min(16, (body.rank | 0) || 1));
+      const players = Math.max(1, Math.min(16, (body.players | 0) || 2));
+      const finishMs = body.finishMs != null ? Math.max(0, Math.round(Number(body.finishMs) || 0)) : null;
+      const dnf = !!body.dnf;
+      const mode = body.mode === 'timed' ? 'timed' : 'passage';
+      const difficulty = ['easy', 'medium', 'hard', 'expert'].includes(body.difficulty) ? body.difficulty : 'medium';
+      const track = String(body.track || 'neon').slice(0, 32);
+      const streak = Math.max(0, Math.min(9999, body.streak | 0));
+
+      await pool.query(
+        `insert into public.race_results (user_id, room_code, rank, players, wpm, accuracy, finish_ms, dnf, mode, difficulty, track, device)
+         values ($1, 'SOLO', $2, $3, $4, $5, $6, $7, $8, $9, $10, 'keyboard')`,
+        [auth.id, rank, players, wpm, accuracy, finishMs, dnf, mode, difficulty, track]
+      );
+      if (streak > 0) {
+        await pool.query('update public.profiles set streak = greatest(streak, $1) where id = $2', [streak, auth.id]);
+      }
+      sendJson(res, h, 200, { ok: true });
       return true;
     }
 

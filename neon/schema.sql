@@ -19,6 +19,7 @@ create table if not exists public.profiles (
 );
 
 alter table public.profiles add column if not exists name_changed boolean not null default false;
+alter table public.profiles add column if not exists streak int not null default 0;
 create unique index if not exists profiles_username_lower_idx on public.profiles (lower(username));
 
 create table if not exists public.race_results (

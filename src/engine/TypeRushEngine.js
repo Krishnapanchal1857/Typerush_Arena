@@ -1118,6 +1118,17 @@ export class TypeRushEngine {
       rows,
       myId: 'me',
       isMp: false,
+      soloMeta: {
+        wpm: Math.round(myWpm),
+        accuracy: Math.round(myAcc),
+        rank: this.human.rank,
+        players: this.rs.length,
+        finishMs: this.human.fin >= 0 ? Math.round((this.human.fin / 60) * 1000) : this.TIMED ? this.DUR * 1000 : null,
+        dnf: this.human.fin < 0 && !this.TIMED,
+        mode: this.TIMED ? 'timed' : 'passage',
+        difficulty: this.cfg.dif || 'medium',
+        track: this.cfg.trk || 'neon',
+      },
     });
     this.cb.onScreenChange('res');
   }

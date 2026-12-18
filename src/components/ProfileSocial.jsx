@@ -374,7 +374,14 @@ export function LeaderboardScreen({ cfg, onBack }) {
 
   const showLocalFallback = mode === 'all' && difficulty === 'all';
   const combined = [
-    ...(rows || []).map((r) => ({ ...r, streak: r.streak ?? 0, isMe: r.username === driverName })),
+    ...(rows || []).map((r) => {
+      const isMe = r.username === driverName;
+      return {
+        ...r,
+        streak: isMe ? Math.max(r.streak ?? 0, daily.streak || 0) : r.streak ?? 0,
+        isMe,
+      };
+    }),
     ...(showLocalFallback && rows && !rows.some((r) => r.username === driverName) ? [localEntry] : []),
   ].sort((a, b) => b.best_wpm - a.best_wpm || (b.wins || 0) - (a.wins || 0) || (b.streak || 0) - (a.streak || 0));
 

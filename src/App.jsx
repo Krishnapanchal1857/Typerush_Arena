@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TypeRushEngine } from './engine/TypeRushEngine';
 import { getDefaultCfg, saveCfg } from './lib/shared';
-import { restoreSession, checkDatabaseStatus } from './lib/api';
+import { restoreSession, checkDatabaseStatus, recordSoloRaceToDb } from './lib/api';
+import { loadDailyState } from './lib/dailyTasks';
 import { getGlbMap, getGlbModel } from './lib/glbStorage';
 import AuthGate from './components/AuthGate';
 import HomeSetup from './components/HomeSetup';
@@ -61,6 +62,8 @@ export default function App() {
   });
   const [toast, setToast] = useState('');
   const [auth, setAuth] = useState({ user: null, tok: null });
+  const tokRef = useRef(auth.tok);
+  tokRef.current = auth.tok;
   const [authChecked, setAuthChecked] = useState(false);
   const [dbConfigured, setDbConfigured] = useState(false);
   const [offlineBypass, setOfflineBypass] = useState(false);
@@ -115,7 +118,12 @@ export default function App() {
         })),
       onSpectatorHud: (data) => setSpectatorHud(data),
       onCountdown: (c) => setCountdown(c),
-      onResults: (r) => setResults(r),
+      onResults: (r) => {
+        setResults(r);
+        if (r && !r.isMp && r.soloMeta && tokRef.current) {
+          recordSoloRaceToDb(tokRef.current, { ...r.soloMeta, streak: loadDailyState().streak });
+        }
+      },
       onRoomUpdate: (room, myId) => setRoomState({ room, myId }),
       onToast: showToast,
       onFps: (f) => setFps(f),

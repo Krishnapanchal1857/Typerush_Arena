@@ -94,6 +94,17 @@ export async function fetchLeaderboard({ mode = 'all', difficulty = 'all' } = {}
   return r.json();
 }
 
+export async function recordSoloRaceToDb(tok, payload) {
+  if (!tok || !payload) return;
+  try {
+    await fetch(`${apiBase()}/api/races/record`, {
+      method: 'POST',
+      headers: authHeaders(tok),
+      body: JSON.stringify(payload),
+    });
+  } catch {}
+}
+
 export async function fetchSocialData(tok) {
   const r = await fetch(`${apiBase()}/api/social`, { headers: authHeaders(tok) });
   if (!r.ok) throw new Error('Failed to load social data');
