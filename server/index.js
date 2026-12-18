@@ -275,8 +275,29 @@ async function handleApi(req, res, urlPath) {
     }
 
     if (urlPath === '/api/leaderboard' && req.method === 'GET') {
+      const modeParam = u.searchParams.get('mode') || 'all';
+      const diffParam = u.searchParams.get('difficulty') || 'all';
+      const validModes = ['passage', 'timed'];
+      const validDiffs = ['easy', 'medium', 'hard', 'expert'];
+      const conds = ['not r.dnf', 'r.players >= 2'];
+      const params = [];
+      if (validModes.includes(modeParam)) {
+        params.push(modeParam);
+        conds.push(`r.mode = $${params.length}`);
+      }
+      if (validDiffs.includes(diffParam)) {
+        params.push(diffParam);
+        conds.push(`r.difficulty = $${params.length}`);
+      }
       const r = await pool.query(
-        'select username, avatar, best_wpm, races, wins from public.leaderboard order by best_wpm desc limit 20'
+        `select p.username, p.avatar, max(r.wpm)::int as best_wpm, round(avg(r.accuracy))::int as avg_accuracy, count(*)::int as races, count(*) filter (where r.rank = 1)::int as wins
+         from public.race_results r
+         join public.profiles p on p.id = r.user_id
+         where ${conds.join(' and ')}
+         group by p.username, p.avatar
+         order by best_wpm desc, wins desc
+         limit 20`,
+        params
       );
       sendJson(res, h, 200, r.rows);
       return true;

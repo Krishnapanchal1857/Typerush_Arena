@@ -35,6 +35,11 @@
    npm run build
    ```
 
+
+git add .
+git commit -m "Show clear already-synced counts when pushing cars to Render/DB"
+git push
+
 ## Neon PostgreSQL Setup (Optional)
 1. Create a database project on [Neon](https://neon.tech).
 2. Copy your connection string (`postgresql://...`) into `.env` as `DATABASE_URL=...`.

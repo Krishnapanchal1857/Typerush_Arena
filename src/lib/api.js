@@ -87,8 +87,9 @@ export async function saveUsername(tok, username) {
   return { ok: true, message: 'Driver name updated and locked!', username: data.username, nameChanged: true };
 }
 
-export async function fetchLeaderboard() {
-  const r = await fetch(`${apiBase()}/api/leaderboard`);
+export async function fetchLeaderboard({ mode = 'all', difficulty = 'all' } = {}) {
+  const qs = new URLSearchParams({ mode, difficulty });
+  const r = await fetch(`${apiBase()}/api/leaderboard?${qs.toString()}`);
   if (!r.ok) throw new Error('Failed to load leaderboard');
   return r.json();
 }

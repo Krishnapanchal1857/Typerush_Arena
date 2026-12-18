@@ -350,6 +350,53 @@ tr.me td {
   font-weight: 700;
 }
 
+.lb-header {
+  width: min(700px, 100%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lb-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lb-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(14, 14, 34, 0.9);
+  border: 1px solid #2c2760;
+}
+
+.lb-tab {
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mu);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lb-tab:hover {
+  color: #fff;
+}
+
+.lb-tab.active {
+  color: #fff;
+  background: rgba(255, 200, 60, 0.14);
+  border-color: #f0b429;
+}
+
 #gar {
   position: fixed;
   left: 0;

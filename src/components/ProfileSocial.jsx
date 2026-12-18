@@ -310,9 +310,25 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onUser
   );
 }
 
+const LB_MODES = [
+  ['all', 'All Modes'],
+  ['passage', 'Passage'],
+  ['timed', 'Timed'],
+];
+
+const LB_DIFFS = [
+  ['all', 'All'],
+  ['easy', 'Easy'],
+  ['medium', 'Medium'],
+  ['hard', 'Hard'],
+  ['expert', 'Expert'],
+];
+
 export function LeaderboardScreen({ cfg, onBack }) {
   const [rows, setRows] = useState(null);
   const [dbConfigured, setDbConfigured] = useState(false);
+  const [mode, setMode] = useState('all');
+  const [difficulty, setDifficulty] = useState('all');
 
   const s = loadStats();
   const daily = loadDailyState();
@@ -326,6 +342,7 @@ export function LeaderboardScreen({ cfg, onBack }) {
     username: driverName,
     avatar: myAvatar,
     best_wpm: s.best,
+    avg_accuracy: null,
     races: s.races,
     wins: s.wins,
     streak: daily.streak,
@@ -333,36 +350,78 @@ export function LeaderboardScreen({ cfg, onBack }) {
   };
 
   useEffect(() => {
+    let cancelled = false;
+    setRows(null);
     checkDatabaseStatus().then((st) => {
+      if (cancelled) return;
       setDbConfigured(!!st.configured);
       if (!st.configured) {
         setRows([]);
         return;
       }
-      fetchLeaderboard()
-        .then(setRows)
-        .catch(() => setRows([]));
+      fetchLeaderboard({ mode, difficulty })
+        .then((data) => {
+          if (!cancelled) setRows(data);
+        })
+        .catch(() => {
+          if (!cancelled) setRows([]);
+        });
     });
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, difficulty]);
 
+  const showLocalFallback = mode === 'all' && difficulty === 'all';
   const combined = [
-    ...(rows || []).map((r) => ({ ...r, streak: r.streak ?? 0 })),
-    ...(rows && rows.some((r) => r.username === driverName) ? [] : [localEntry]),
-  ].sort((a, b) => b.best_wpm - a.best_wpm || (b.streak || 0) - (a.streak || 0));
+    ...(rows || []).map((r) => ({ ...r, streak: r.streak ?? 0, isMe: r.username === driverName })),
+    ...(showLocalFallback && rows && !rows.some((r) => r.username === driverName) ? [localEntry] : []),
+  ].sort((a, b) => b.best_wpm - a.best_wpm || (b.wins || 0) - (a.wins || 0) || (b.streak || 0) - (a.streak || 0));
 
   return (
     <div id="lbp" className="panel">
-      <h1>Leaderboard</h1>
-      <div className="card" style={{ width: 'min(620px, 100%)' }}>
+      <div className="lb-header">
+        <h1>Leaderboard</h1>
+        <div className="lb-filters">
+          <div className="lb-tabs" role="tablist" aria-label="Race mode">
+            {LB_MODES.map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                className={`lb-tab${mode === val ? ' active' : ''}`}
+                onClick={() => setMode(val)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="lb-tabs" role="tablist" aria-label="Difficulty">
+            {LB_DIFFS.map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                className={`lb-tab${difficulty === val ? ' active' : ''}`}
+                onClick={() => setDifficulty(val)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="card" style={{ width: 'min(700px, 100%)' }}>
         {rows === null ? (
           <span className="sub">Loading…</span>
+        ) : combined.length === 0 ? (
+          <span className="sub">No races recorded for this mode yet.</span>
         ) : (
-          <table>
+          <table style={{ width: '100%' }}>
             <thead>
               <tr>
                 <th>#</th>
-                <th>Player</th>
-                <th>Best WPM</th>
+                <th>Racer</th>
+                <th>Best</th>
+                <th>Accuracy</th>
                 <th>Streak</th>
                 <th>Races</th>
                 <th>Wins</th>
@@ -375,7 +434,8 @@ export function LeaderboardScreen({ cfg, onBack }) {
                   <td>
                     {x.avatar || '🏎️'} {x.username}
                   </td>
-                  <td>{x.best_wpm}</td>
+                  <td>{x.best_wpm} wpm</td>
+                  <td>{x.avg_accuracy != null ? `${x.avg_accuracy}%` : '—'}</td>
                   <td>🔥 {x.streak || 0}</td>
                   <td>{x.races}</td>
                   <td>{x.wins}</td>
