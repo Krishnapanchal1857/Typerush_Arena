@@ -178,7 +178,7 @@ async function handleApi(req, res, urlPath) {
         return true;
       }
       const token = signToken(u.id, u.email);
-      sendJson(res, h, 200, { token, user: { id: u.id, email: u.email, username: cleanName } });
+      sendJson(res, h, 200, { token, user: { id: u.id, email: u.email, username: cleanName, nameChanged: false } });
       return true;
     }
 
@@ -187,7 +187,7 @@ async function handleApi(req, res, urlPath) {
       const em = String(email || '').trim().toLowerCase();
       const pw = String(password || '');
       const uRes = await pool.query(
-        `select u.id, u.email, u.password_hash, p.username, p.avatar
+        `select u.id, u.email, u.password_hash, p.username, p.avatar, coalesce(p.name_changed, false) as "nameChanged"
          from public.users u left join public.profiles p on p.id = u.id
          where u.email = $1`,
         [em]
@@ -198,7 +198,10 @@ async function handleApi(req, res, urlPath) {
         return true;
       }
       const token = signToken(u.id, u.email);
-      sendJson(res, h, 200, { token, user: { id: u.id, email: u.email, username: u.username, avatar: u.avatar } });
+      sendJson(res, h, 200, {
+        token,
+        user: { id: u.id, email: u.email, username: u.username, avatar: u.avatar, nameChanged: !!u.nameChanged },
+      });
       return true;
     }
 
@@ -209,7 +212,7 @@ async function handleApi(req, res, urlPath) {
         return true;
       }
       const r = await pool.query(
-        `select u.id, u.email, p.username, p.avatar
+        `select u.id, u.email, p.username, p.avatar, coalesce(p.name_changed, false) as "nameChanged"
          from public.users u left join public.profiles p on p.id = u.id
          where u.id = $1`,
         [auth.id]
@@ -228,9 +231,9 @@ async function handleApi(req, res, urlPath) {
         sendJson(res, h, 401, { error: 'unauthorized' });
         return true;
       }
-      const existingProf = await pool.query('select username from public.profiles where id = $1', [auth.id]);
-      if (existingProf.rows.length && existingProf.rows[0].username) {
-        sendJson(res, h, 403, { error: 'Username is permanent and cannot be changed.' });
+      const existingProf = await pool.query('select username, name_changed from public.profiles where id = $1', [auth.id]);
+      if (existingProf.rows.length && existingProf.rows[0].name_changed) {
+        sendJson(res, h, 403, { error: 'You have already used your one-time name change.' });
         return true;
       }
       const { username } = await readBody(req);
@@ -239,9 +242,18 @@ async function handleApi(req, res, urlPath) {
         sendJson(res, h, 400, { error: 'Username must be 3-16 characters (letters, numbers, _ or -).' });
         return true;
       }
+      const taken = await pool.query('select id from public.profiles where lower(username) = lower($1) and id <> $2', [name, auth.id]);
+      if (taken.rows.length) {
+        sendJson(res, h, 409, { error: 'That username is already taken.' });
+        return true;
+      }
       try {
-        await pool.query('insert into public.profiles (id, username) values ($1, $2)', [auth.id, name]);
-        sendJson(res, h, 200, { ok: true, username: name });
+        await pool.query(
+          `insert into public.profiles (id, username, name_changed) values ($1, $2, true)
+           on conflict (id) do update set username = excluded.username, name_changed = true`,
+          [auth.id, name]
+        );
+        sendJson(res, h, 200, { ok: true, username: name, nameChanged: true });
       } catch (e) {
         if (e.code === '23505') sendJson(res, h, 409, { error: 'That username is already taken.' });
         else sendJson(res, h, 400, { error: 'Could not save username.' });

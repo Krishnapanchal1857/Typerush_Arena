@@ -16,7 +16,7 @@ import {
   sendFriendRequest,
 } from '../lib/api';
 
-export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSignOut, onOpenSocial, onBack }) {
+export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onUserUpdate, onSignOut, onOpenSocial, onBack }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [dbConfigured, setDbConfigured] = useState(false);
@@ -60,10 +60,11 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSign
     }
     if (dbConfigured && user && tok) {
       try {
-        const resMsg = await saveUsername(tok, clean);
-        setMsg(resMsg);
-        if (resMsg === 'Username saved.') {
-          localStorage.setItem('tra_name', clean);
+        const res = await saveUsername(tok, clean);
+        setMsg(res.message);
+        if (res.ok) {
+          localStorage.setItem('tra_name', res.username);
+          onUserUpdate?.({ username: res.username, nameChanged: true });
         }
         return;
       } catch {
@@ -167,7 +168,7 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSign
           ))}
         </div>
 
-        {user?.username || (!user && username) ? (
+        {user?.nameChanged || (!user && username) ? (
           <div className="row" style={{ justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.04)', borderRadius: 8 }}>
             <span>🔒 Driver Name (permanent)</span>
             <b style={{ color: 'var(--cy)' }}>{user?.username || username}</b>
@@ -179,10 +180,10 @@ export function ProfileScreen({ cfg, updateCfg, user, tok, onAuthSuccess, onSign
               maxLength={16}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Set permanent driver name (3-16 chars)"
+              placeholder="New driver name (3-16 chars, 1 change allowed)"
               style={{ flex: 1 }}
             />
-            <button onClick={handleSaveName}>Lock Name</button>
+            <button onClick={handleSaveName}>Change Name (1 left)</button>
           </div>
         )}
 

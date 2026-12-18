@@ -83,8 +83,8 @@ export async function saveUsername(tok, username) {
     body: JSON.stringify({ username: username.trim() }),
   });
   const data = await r.json();
-  if (!r.ok) return data.error || `Could not save (${r.status})`;
-  return 'Username saved.';
+  if (!r.ok) return { ok: false, message: data.error || `Could not save (${r.status})` };
+  return { ok: true, message: 'Driver name updated and locked!', username: data.username, nameChanged: true };
 }
 
 export async function fetchLeaderboard() {

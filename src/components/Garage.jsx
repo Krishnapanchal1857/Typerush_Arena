@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { COLS, CT, loadStats } from '../lib/shared';
-import { deleteGlbModel, listGlbModels, saveGlbModel, updateGlbModel } from '../lib/glbStorage';
+import { deleteGlbModel, listGlbModels, saveGlbModel, syncLocalCarsToServer, updateGlbModel } from '../lib/glbStorage';
 
 const CLASSES = ['ALL', 'D', 'C', 'B', 'A', 'S'];
 
@@ -272,6 +272,20 @@ export default function Garage({
             <div className="gr">
               <button className="g" onClick={() => fileRef.current?.click()}>
                 Add .glb car
+              </button>
+              <button
+                className="g"
+                onClick={async () => {
+                  try {
+                    const res = await syncLocalCarsToServer();
+                    refreshSaved();
+                    onToast(`Synced ${res.uploaded} of ${res.totalLocal} local cars to database!`);
+                  } catch (e) {
+                    onToast(e.message || 'Sync failed');
+                  }
+                }}
+              >
+                Sync Local Cars to DB
               </button>
               {hasGlb && (
                 <button

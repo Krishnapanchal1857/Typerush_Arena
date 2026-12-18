@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { LAY, TN, TR, rng } from '../lib/shared';
-import { deleteGlbMap, listGlbMaps, saveGlbMap } from '../lib/glbStorage';
+import { deleteGlbMap, listGlbMaps, saveGlbMap, syncLocalMapsToServer } from '../lib/glbStorage';
 
 function drawTrack(cv, k) {
   if (!cv) return;
@@ -182,6 +182,20 @@ export default function TrackSelect({
               <div className="gr">
                 <button className="g" onClick={() => fileRef.current?.click()}>
                   Load .glb map
+                </button>
+                <button
+                  className="g"
+                  onClick={async () => {
+                    try {
+                      const res = await syncLocalMapsToServer();
+                      refreshSaved();
+                      onToast(`Synced ${res.uploaded} of ${res.totalLocal} local maps to database!`);
+                    } catch (e) {
+                      onToast(e.message || 'Sync failed');
+                    }
+                  }}
+                >
+                  Sync Local Maps to DB
                 </button>
                 {hasMapGlb && (
                   <button

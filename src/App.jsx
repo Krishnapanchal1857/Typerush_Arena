@@ -346,6 +346,9 @@ export default function App() {
             setAuth(res);
             engineRef.current?.setAuthToken(res.tok);
           }}
+          onUserUpdate={(patch) => {
+            setAuth((prev) => ({ ...prev, user: prev.user ? { ...prev.user, ...patch } : prev.user }));
+          }}
           onSignOut={() => {
             setAuth({ user: null, tok: null });
             engineRef.current?.setAuthToken(null);

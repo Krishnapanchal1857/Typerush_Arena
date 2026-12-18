@@ -252,3 +252,40 @@ export async function deleteGlbMap(id) {
   }
   await deleteStoreItem(MAP_STORE, id).catch(() => {});
 }
+
+export async function syncLocalCarsToServer() {
+  if (!(await isServerDbEnabled())) {
+    throw new Error('Database is not connected on this server.');
+  }
+  const local = await listStore(CAR_STORE);
+  const remote = await listGlbModels();
+  const remoteNames = new Set(remote.map((r) => (r.name || '').toLowerCase()));
+  let uploaded = 0;
+  for (const item of local) {
+    if (!item?.data || remoteNames.has((item.name || '').toLowerCase())) continue;
+    await saveGlbModel(item.name, item.data, {
+      carClass: item.carClass || 'S',
+      stars: item.stars ?? 5,
+      rank: item.rank ?? 4500,
+      flip180: !!item.flip180,
+    });
+    uploaded++;
+  }
+  return { totalLocal: local.length, uploaded };
+}
+
+export async function syncLocalMapsToServer() {
+  if (!(await isServerDbEnabled())) {
+    throw new Error('Database is not connected on this server.');
+  }
+  const local = await listStore(MAP_STORE);
+  const remote = await listGlbMaps();
+  const remoteNames = new Set(remote.map((r) => (r.name || '').toLowerCase()));
+  let uploaded = 0;
+  for (const item of local) {
+    if (!item?.data || remoteNames.has((item.name || '').toLowerCase())) continue;
+    await saveGlbMap(item.name, item.data);
+    uploaded++;
+  }
+  return { totalLocal: local.length, uploaded };
+}

@@ -14,9 +14,11 @@ create table if not exists public.profiles (
   id uuid primary key references users(id) on delete cascade,
   username text unique not null check (char_length(username) between 3 and 16 and username ~ '^[A-Za-z0-9_ -]+$'),
   avatar text not null default '🏎️' check (avatar in ('🏎️','🚀','🦊','🐉','⚡','🔥','👾','🎯')),
+  name_changed boolean not null default false,
   created_at timestamptz not null default now()
 );
 
+alter table public.profiles add column if not exists name_changed boolean not null default false;
 create unique index if not exists profiles_username_lower_idx on public.profiles (lower(username));
 
 create table if not exists public.race_results (
