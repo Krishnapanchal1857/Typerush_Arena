@@ -275,8 +275,9 @@ async function handleApi(req, res, urlPath) {
     }
 
     if (urlPath === '/api/leaderboard' && req.method === 'GET') {
-      const modeParam = u.searchParams.get('mode') || 'all';
-      const diffParam = u.searchParams.get('difficulty') || 'all';
+      const parsedUrl = new URL(req.url, 'http://localhost');
+      const modeParam = parsedUrl.searchParams.get('mode') || 'all';
+      const diffParam = parsedUrl.searchParams.get('difficulty') || 'all';
       const validModes = ['passage', 'timed'];
       const validDiffs = ['easy', 'medium', 'hard', 'expert'];
       const conds = ['not r.dnf', 'r.players >= 2'];
