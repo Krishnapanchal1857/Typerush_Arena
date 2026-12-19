@@ -2,6 +2,15 @@
 import { Limiter } from './validate.js';
 export const PROTOCOL = 1;
 const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+const cleanCarCfg = (c) => c && typeof c === 'object' ? {
+  car: (c.car | 0) & 3,
+  col: Math.max(-1, Math.min(7, c.col ?? 0)),
+  wh: Math.max(0, Math.min(2, c.wh | 0)),
+  sk: Math.max(0, Math.min(3, c.sk | 0)),
+  ug: Math.max(-1, Math.min(7, c.ug ?? -1)),
+  customGlbId: typeof c.customGlbId === 'string' ? c.customGlbId.slice(0, 64) : null,
+  flip180: !!c.flip180,
+} : null;
 export function attach(socket, { rooms, flush, who, log }) {
   const lim = { ks: new Limiter(30, 1000), any: new Limiter(20, 1000) };
   const ack = (cb, r) => { typeof cb === 'function' && cb(r) };
@@ -9,10 +18,10 @@ export function attach(socket, { rooms, flush, who, log }) {
   const guard = (kind, cb, fn) => (...a) => { const l = kind === 'ks' ? lim.ks : lim.any; if (!l.allow(Date.now())) { ack(a[a.length - 1], { err: 'rate-limited' }); return } try { fn(...a) } catch (e) { log('error', 'handler', { err: String(e) }); ack(a[a.length - 1], { err: 'server' }) } finally { flush() } };
   const me = () => ({ code: socket.data.code, id: socket.data.pid });
   socket.on('sync:ping', (c, cb) => ack(cb, { client: c, server: Date.now() }));
-  socket.on('room:create', guard('any', null, async (d, cb) => { const userId = await who(d?.authToken); const r = rooms.create({ userId, avatar: str(d?.avatar, 8), name: str(d?.name, 40), device: d?.device, color: str(d?.color, 9), carId: str(d?.carId, 16) }, d?.settings, Date.now()); if (!r.err) bind(r); ack(cb, r); flush() }));
+  socket.on('room:create', guard('any', null, async (d, cb) => { const userId = await who(d?.authToken); const r = rooms.create({ userId, avatar: str(d?.avatar, 8), name: str(d?.name, 40), device: d?.device, color: str(d?.color, 9), carId: str(d?.carId, 16), carCfg: cleanCarCfg(d?.carCfg) }, d?.settings, Date.now()); if (!r.err) bind(r); ack(cb, r); flush() }));
   socket.on('room:join', guard('any', null, async (d, cb) => {
     const userId = d?.token ? null : await who(d?.authToken);
-    const r = d?.token ? rooms.reconnect(str(d.code, 6).toUpperCase(), str(d.token, 64), Date.now()) : rooms.join(str(d?.code, 6), { userId, avatar: str(d?.avatar, 8), name: str(d?.name, 40), device: d?.device, color: str(d?.color, 9), carId: str(d?.carId, 16) }, Date.now());
+    const r = d?.token ? rooms.reconnect(str(d.code, 6).toUpperCase(), str(d.token, 64), Date.now()) : rooms.join(str(d?.code, 6), { userId, avatar: str(d?.avatar, 8), name: str(d?.name, 40), device: d?.device, color: str(d?.color, 9), carId: str(d?.carId, 16), carCfg: cleanCarCfg(d?.carCfg) }, Date.now());
     if (!r.err) bind(r); ack(cb, r); flush()
   }));
   socket.on('room:watch', guard('any', null, (d, cb) => {

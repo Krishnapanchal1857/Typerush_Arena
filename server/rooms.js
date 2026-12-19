@@ -38,7 +38,7 @@ export class Rooms {
   _emit(room, ev, data, to = null) { this.q.push({ code: room.code, ev, data, to }) }
   _code() { for (; ;) { let c = ''; for (let i = 0; i < 6; i++) c += ALPHA[randomInt(ALPHA.length)]; if (!this.s.get(c)) return c } }
   _mk(room, o, now, bot = false) {
-    return { id: randomUUID().slice(0, 8), token: bot ? null : randomUUID(), name: o.name, color: o.color || '#22e6ff', carId: o.carId || 'apex', device: o.device === 'touch' ? 'touch' : 'keyboard',
+    return { id: randomUUID().slice(0, 8), token: bot ? null : randomUUID(), name: o.name, color: o.color || '#22e6ff', carId: o.carId || 'apex', carCfg: o.carCfg || null, device: o.device === 'touch' ? 'touch' : 'keyboard',
       isBot: bot, userId: o.userId || null, avatar: AVATARS.includes(o.avatar) ? o.avatar : AVATARS[0], tier: o.tier || null, ready: bot, connected: true, connectedAt: now, discAt: 0, status: 'connected', r: mkRacer(), v: new KeyValidator(), pend: [], flags: 0, evidence: [], rematch: false, br: null }
   }
   _uniq(room, n) {
@@ -209,6 +209,6 @@ export class Rooms {
   }
   publicState(room) {
     return { code: room.code, hostId: room.hostId, state: room.state, settings: { ...room.settings, customText: room.settings.customText ? true : undefined }, count: room.players.length, max: room.settings.maxPlayers,
-      players: room.players.map(p => ({ id: p.id, avatar: p.avatar, name: p.name, color: p.color, carId: p.carId, device: p.device, ready: p.ready, isBot: p.isBot, tier: p.tier, connected: p.connected, status: p.status, rematch: p.rematch })) };
+      players: room.players.map(p => ({ id: p.id, avatar: p.avatar, name: p.name, color: p.color, carId: p.carId, carCfg: p.carCfg || null, device: p.device, ready: p.ready, isBot: p.isBot, tier: p.tier, connected: p.connected, status: p.status, rematch: p.rematch })) };
   }
 }
