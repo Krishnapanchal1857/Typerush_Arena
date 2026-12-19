@@ -402,19 +402,30 @@ export class TypeRushEngine {
       side: THREE.DoubleSide,
     });
 
-    const crowdTex = texLoader.load('/images/crowd.jpg');
-    crowdTex.colorSpace = THREE.SRGBColorSpace;
-    crowdTex.wrapS = crowdTex.wrapT = THREE.RepeatWrapping;
-    crowdTex.repeat.set(3.2, 1.15);
-    const crowdMat = new THREE.MeshStandardMaterial({
-      map: crowdTex,
-      roughness: 0.85,
-      metalness: 0.05,
-      emissive: 0x222230,
-      emissiveMap: crowdTex,
-      emissiveIntensity: 0.55,
-      side: THREE.DoubleSide,
-    });
+    const crowdTex1 = texLoader.load('/images/crowd_row1.png');
+    crowdTex1.colorSpace = THREE.SRGBColorSpace;
+    crowdTex1.wrapS = THREE.RepeatWrapping;
+    crowdTex1.wrapT = THREE.ClampToEdgeWrapping;
+    crowdTex1.repeat.set(8, 1);
+
+    const crowdTex2 = texLoader.load('/images/crowd_row2.png');
+    crowdTex2.colorSpace = THREE.SRGBColorSpace;
+    crowdTex2.wrapS = THREE.RepeatWrapping;
+    crowdTex2.wrapT = THREE.ClampToEdgeWrapping;
+    crowdTex2.repeat.set(8, 1);
+
+    const crowdRowGeo = new THREE.PlaneGeometry(74, 2.35);
+    crowdRowGeo.translate(0, 1.175, 0);
+    const makeCrowdMat = (tex) =>
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        color: 0xf0f0f6,
+        transparent: true,
+        alphaTest: 0.25,
+        side: THREE.DoubleSide,
+      });
+    const crowdMat1 = makeCrowdMat(crowdTex1);
+    const crowdMat2 = makeCrowdMat(crowdTex2);
     const canopyMat = new THREE.MeshStandardMaterial({ color: 0x25283a, roughness: 0.5, metalness: 0.6 });
 
     this.crowdMeshes = [];
@@ -422,17 +433,17 @@ export class TypeRushEngine {
 
     const addAudience = (grp, zPos) => {
       [-1, 1].forEach((side) => {
-        // Sloped stadium crowd bank covering all 5 grandstand tiers
-        const bank = new THREE.Mesh(new THREE.PlaneGeometry(76, 23), crowdMat);
-        // Inner edge near (side*23.1, y=3.5), outer top near (side*43.9, y=13.3)
-        const baseY = 8.4;
-        bank.position.set(side * 33.5, baseY, zPos);
-        // Face inward toward the track and tilt back along the tier slope (~25.4 deg)
-        bank.rotation.order = 'YXZ';
-        bank.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-        bank.rotation.x = -1.128;
-        grp.add(bank);
-        this.crowdMeshes.push({ zPos, bank, baseY, phase: side > 0 ? 0 : 1.4 });
+        for (let tier = 0; tier < 5; tier++) {
+          for (let row = 0; row < 2; row++) {
+            const baseY = 2.38 + tier * 2.4 + row * 0.5;
+            const sx = side * (23.6 + tier * 4.4 + row * 1.8);
+            const fanRow = new THREE.Mesh(crowdRowGeo, (tier + row) % 2 === 0 ? crowdMat1 : crowdMat2);
+            fanRow.position.set(sx, baseY, zPos);
+            fanRow.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+            grp.add(fanRow);
+            this.crowdMeshes.push({ zPos, mesh: fanRow, baseY, phase: tier * 0.9 + row * 1.7 + (side > 0 ? 0 : 0.6) });
+          }
+        }
 
         // Overhead stadium canopy roof + support pillars
         const roof = new THREE.Mesh(B(18, 0.45, 76), canopyMat);
@@ -1857,7 +1868,7 @@ export class TypeRushEngine {
     if (!this.cfg.rm && this.crowdMeshes) {
       for (const cm of this.crowdMeshes) {
         if (Math.abs(z0 - cm.zPos) < 450) {
-          cm.bank.position.y = cm.baseY + Math.abs(Math.sin(t * 0.008 + cm.phase)) * 0.08;
+          cm.mesh.position.y = cm.baseY + Math.abs(Math.sin(t * 0.007 + cm.phase)) * 0.14;
         }
       }
     }
