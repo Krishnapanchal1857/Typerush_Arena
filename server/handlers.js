@@ -3,7 +3,7 @@ import { Limiter } from './validate.js';
 export const PROTOCOL = 1;
 const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
 const cleanCarCfg = (c) => c && typeof c === 'object' ? {
-  car: (c.car | 0) & 3,
+  car: Math.max(0, Math.min(7, c.car | 0)),
   col: Math.max(-1, Math.min(7, c.col ?? 0)),
   wh: Math.max(0, Math.min(2, c.wh | 0)),
   sk: Math.max(0, Math.min(3, c.sk | 0)),
@@ -28,11 +28,13 @@ export function attach(socket, { rooms, flush, who, log }) {
     const c = str(d?.code, 6).toUpperCase(), room = rooms.s.get(c);
     if (!room) { ack(cb, { err: 'no-room' }); return }
     socket.join(c);
-    const cd = (room.state === 'countdown' || room.state === 'racing') ? { startAtServerMs: room.startAt, text: room.text, trackLen: room.trackLen, mode: room.settings.mode, durationSec: room.settings.durationSec, seed: room.seed } : null;
+    const cd = (room.state === 'countdown' || room.state === 'racing') ? { startAtServerMs: room.startAt, text: room.text, trackLen: room.trackLen, mode: room.settings.mode, durationSec: room.settings.durationSec, seed: room.seed, players: rooms.publicState(room).players } : null;
     ack(cb, { ok: true, code: c, state: rooms.publicState(room), countdown: cd });
   }));
   const host = (ev, fn) => socket.on(ev, guard('any', null, (d, cb) => { const { code, id } = me(); ack(cb, code ? fn(code, id, d, Date.now()) : { err: 'no-room' }) }));
-  host('room:settings', (c, i, d, n) => rooms.settings(c, i, d || {}, n)); host('room:ready', (c, i, d, n) => rooms.ready(c, i, !!d?.ready, n));
+  host('room:settings', (c, i, d, n) => rooms.settings(c, i, d || {}, n));
+  socket.on('room:ready', guard('any', null, (d, cb) => { const { code, id } = me(); ack(cb, code ? rooms.ready(code, id, !!d?.ready, Date.now(), { color: str(d?.color, 9), carId: str(d?.carId, 16), carCfg: cleanCarCfg(d?.carCfg) }) : { err: 'no-room' }) }));
+  socket.on('room:car', guard('any', null, (d, cb) => { const { code, id } = me(); ack(cb, code ? rooms.setCar(code, id, { color: str(d?.color, 9), carId: str(d?.carId, 16), carCfg: cleanCarCfg(d?.carCfg) }, Date.now()) : { err: 'no-room' }) }));
   host('room:addBot', (c, i, d, n) => rooms.addBot(c, i, str(d?.tier, 12), n)); host('room:removeBot', (c, i, d, n) => rooms.removeBot(c, i, str(d?.botId, 16), n));
   host('room:kick', (c, i, d, n) => rooms.kick(c, i, str(d?.playerId, 16), n)); host('race:start', (c, i, d, n) => rooms.start(c, i, n));
   host('race:nitro', (c, i, d, n) => rooms.nitroReq(c, i, n)); host('room:rematch', (c, i, d, n) => rooms.requestRematch(c, i, n));

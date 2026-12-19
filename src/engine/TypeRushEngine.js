@@ -155,6 +155,13 @@ export class TypeRushEngine {
   setConfig(cfg) {
     this.cfg = cfg;
     this.applyCfg();
+    if (this.MP && this.sock && this.RM?.state === 'lobby' && !this.isSpectator) {
+      this.sock.emit('room:car', {
+        carId: 'car' + this.cfg.car,
+        carCfg: this._myCarCfg(),
+        color: '#' + (COLS[this.cfg.col] ?? COLS[0]).toString(16).padStart(6, '0'),
+      });
+    }
   }
 
   setAuthToken(tok) {
@@ -436,86 +443,99 @@ export class TypeRushEngine {
     };
 
     const addCheerGirl = (grp, zPos) => {
-      const gz = zPos - 2.5;
-      const gx = 13.7;
-      // Raised marshal platform so she stands clearly above the guardrail
-      const plat = new THREE.Mesh(B(2.4, 0.7, 2.4), stdDark);
-      plat.position.set(gx, 0.35, gz);
-      grp.add(plat);
-      const platTrim = new THREE.Mesh(B(2.5, 0.14, 2.5), Bm(0xff2bd6));
-      platTrim.position.set(gx, 0.72, gz);
-      grp.add(platTrim);
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf4c7a1, roughness: 0.55 });
+      const topMat = new THREE.MeshStandardMaterial({ color: 0xff2bd6, roughness: 0.4, emissive: 0x3a062e });
+      const skirtMat = new THREE.MeshStandardMaterial({ color: 0xf5f7ff, roughness: 0.35, metalness: 0.1 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0xf0c96a, roughness: 0.45 });
+      const bootMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+      const pomMat = new THREE.MeshBasicMaterial({ color: 0x22e6ff });
 
-      const girl = new THREE.Group();
-      girl.position.set(gx, 0.78, gz);
-      girl.rotation.y = -Math.PI * 0.35;
+      [-1, 1].forEach((side) => {
+        const gz = side < 0 && zPos === 0 ? -8.5 : zPos - 2.5;
+        const gx = side * 13.2;
+        // Raised marshal platform so she stands clearly above the guardrail
+        const plat = new THREE.Mesh(B(2.6, 0.7, 2.6), stdDark);
+        plat.position.set(gx, 0.35, gz);
+        grp.add(plat);
+        const platTrim = new THREE.Mesh(B(2.7, 0.16, 2.7), Bm(side < 0 ? 0x22e6ff : 0xff2bd6));
+        platTrim.position.set(gx, 0.72, gz);
+        grp.add(platTrim);
 
-      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2c6a0, roughness: 0.6 });
-      const topMat = new THREE.MeshStandardMaterial({ color: 0x111118, roughness: 0.5 });
-      const skirtMat = new THREE.MeshStandardMaterial({ color: 0x181822, roughness: 0.35, metalness: 0.25 });
-      const hairMat = new THREE.MeshStandardMaterial({ color: 0xe8c166, roughness: 0.5 });
-      const bootMat = new THREE.MeshStandardMaterial({ color: 0x121218, roughness: 0.3 });
+        const girl = new THREE.Group();
+        girl.position.set(gx, 0.78, gz);
+        girl.scale.setScalar(1.45);
+        girl.rotation.y = side < 0 ? Math.PI * 0.38 : -Math.PI * 0.38;
 
-      // Boots & legs
-      [-0.13, 0.13].forEach((lx) => {
-        const boot = new THREE.Mesh(B(0.16, 0.24, 0.24), bootMat);
-        boot.position.set(lx, 0.12, 0.02);
-        girl.add(boot);
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.85, 8), skinMat);
-        leg.position.set(lx, 0.56, 0);
-        girl.add(leg);
+        // Boots & legs
+        [-0.13, 0.13].forEach((lx) => {
+          const boot = new THREE.Mesh(B(0.16, 0.26, 0.24), bootMat);
+          boot.position.set(lx, 0.13, 0.02);
+          girl.add(boot);
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.85, 8), skinMat);
+          leg.position.set(lx, 0.56, 0);
+          girl.add(leg);
+        });
+
+        // Pleated skirt & fitted top with neon trim
+        const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.4, 0.44, 12), skirtMat);
+        skirt.position.set(0, 1.06, 0);
+        girl.add(skirt);
+        const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.08, 10), Bm(0x22e6ff));
+        belt.position.set(0, 1.26, 0);
+        girl.add(belt);
+        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.17, 0.56, 10), topMat);
+        torso.position.set(0, 1.54, 0);
+        girl.add(torso);
+
+        // Head & flowing blonde hair
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), skinMat);
+        head.position.set(0, 2.0, 0);
+        girl.add(head);
+        const hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), hairMat);
+        hairTop.position.set(0, 2.04, -0.03);
+        girl.add(hairTop);
+        const hairBack = new THREE.Mesh(B(0.38, 0.62, 0.16), hairMat);
+        hairBack.position.set(0, 1.76, -0.15);
+        hairBack.rotation.x = 0.14;
+        girl.add(hairBack);
+
+        // Left arm (cheering with pom-pom)
+        const leftArm = new THREE.Group();
+        leftArm.position.set(-0.25, 1.72, 0.04);
+        const lArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.045, 0.56, 8), skinMat);
+        lArmMesh.position.set(-0.14, 0.22, 0.08);
+        lArmMesh.rotation.z = 0.55;
+        lArmMesh.rotation.x = 0.35;
+        leftArm.add(lArmMesh);
+        const pom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), pomMat);
+        pom.position.set(-0.28, 0.48, 0.18);
+        leftArm.add(pom);
+        girl.add(leftArm);
+
+        // Right arm pivot holding & waving checkered flag
+        const armPivot = new THREE.Group();
+        armPivot.position.set(0.26, 1.72, 0.04);
+        const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.045, 0.56, 8), skinMat);
+        rightArm.position.set(0.14, 0.18, 0.16);
+        rightArm.rotation.z = -0.65;
+        rightArm.rotation.x = 0.55;
+        armPivot.add(rightArm);
+
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.85, 8), Bm(0xe8ecf4));
+        pole.position.set(0.34, 0.78, 0.38);
+        pole.rotation.z = -0.25;
+        pole.rotation.x = 0.25;
+        armPivot.add(pole);
+
+        const waveFlag = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.95, 4, 2), flagMat);
+        waveFlag.position.set(1.05, 1.3, 0.55);
+        waveFlag.rotation.y = 0.2;
+        armPivot.add(waveFlag);
+
+        girl.add(armPivot);
+        grp.add(girl);
+        this.cheerGirls.push({ zPos, girl, armPivot, leftArm });
       });
-
-      // Pleated skirt & fitted top
-      const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.38, 0.42, 12), skirtMat);
-      skirt.position.set(0, 1.06, 0);
-      girl.add(skirt);
-      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.17, 0.56, 10), topMat);
-      torso.position.set(0, 1.52, 0);
-      girl.add(torso);
-
-      // Head & flowing blonde hair
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), skinMat);
-      head.position.set(0, 1.98, 0);
-      girl.add(head);
-      const hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.205, 10, 8), hairMat);
-      hairTop.position.set(0, 2.02, -0.03);
-      girl.add(hairTop);
-      const hairBack = new THREE.Mesh(B(0.36, 0.58, 0.16), hairMat);
-      hairBack.position.set(0, 1.74, -0.15);
-      hairBack.rotation.x = 0.14;
-      girl.add(hairBack);
-
-      // Left arm (cheering)
-      const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.045, 0.54, 8), skinMat);
-      leftArm.position.set(-0.27, 1.58, 0.08);
-      leftArm.rotation.z = 0.45;
-      leftArm.rotation.x = -0.3;
-      girl.add(leftArm);
-
-      // Right arm pivot holding & waving checkered flag
-      const armPivot = new THREE.Group();
-      armPivot.position.set(0.26, 1.72, 0.04);
-      const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.045, 0.56, 8), skinMat);
-      rightArm.position.set(0.14, 0.18, 0.16);
-      rightArm.rotation.z = -0.65;
-      rightArm.rotation.x = 0.55;
-      armPivot.add(rightArm);
-
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.7, 8), Bm(0xe8ecf4));
-      pole.position.set(0.32, 0.72, 0.36);
-      pole.rotation.z = -0.25;
-      pole.rotation.x = 0.25;
-      armPivot.add(pole);
-
-      const waveFlag = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.85, 4, 2), flagMat);
-      waveFlag.position.set(0.95, 1.18, 0.52);
-      waveFlag.rotation.y = 0.2;
-      armPivot.add(waveFlag);
-
-      girl.add(armPivot);
-      grp.add(girl);
-      this.cheerGirls.push({ zPos, girl, armPivot, leftArm });
     };
 
     const addArenaComplex = (zPos, podZPos) => {
@@ -892,7 +912,7 @@ export class TypeRushEngine {
     g.userData.fl = fl;
     fl.visible = false;
 
-    const T = CT[t];
+    const T = CT[t] || CT[0];
     g.scale.set(...T.s);
     if (T.w) {
       add(B(2.05, 0.06, 0.5), carbon, 0, 1.18, 1.92);
@@ -949,32 +969,33 @@ export class TypeRushEngine {
       return;
     }
     if (!cached) {
-      const base = getServerUrl() || '';
+      const s = getServerUrl();
+      const base = s === window.location.origin ? '' : s.replace(/\/$/, '');
+      const parseBuf = (buf) =>
+        new Promise((resolve, reject) => {
+          this.gltfLoader.parse(
+            buf.slice(0),
+            '',
+            (g) => {
+              const sc = g.scene;
+              const bx = new THREE.Box3().setFromObject(sc);
+              const sz = bx.getSize(new THREE.Vector3());
+              const ctr = bx.getCenter(new THREE.Vector3());
+              const pv0 = new THREE.Group();
+              sc.position.set(-ctr.x, -bx.min.y, -ctr.z);
+              pv0.add(sc);
+              pv0.scale.setScalar(4.2 / Math.max(sz.x, sz.z, 0.01));
+              if (sz.x > sz.z) pv0.rotation.y = Math.PI / 2;
+              this.remoteGlbCache.set(glbId, pv0);
+              resolve(pv0);
+            },
+            reject
+          );
+        });
       const p = fetch(`${base}/api/cars/${encodeURIComponent(glbId)}/glb`)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status))))
-        .then(
-          (buf) =>
-            new Promise((resolve, reject) => {
-              this.gltfLoader.parse(
-                buf.slice(0),
-                '',
-                (g) => {
-                  const sc = g.scene;
-                  const bx = new THREE.Box3().setFromObject(sc);
-                  const sz = bx.getSize(new THREE.Vector3());
-                  const ctr = bx.getCenter(new THREE.Vector3());
-                  const pv0 = new THREE.Group();
-                  sc.position.set(-ctr.x, -bx.min.y, -ctr.z);
-                  pv0.add(sc);
-                  pv0.scale.setScalar(4.2 / Math.max(sz.x, sz.z, 0.01));
-                  if (sz.x > sz.z) pv0.rotation.y = Math.PI / 2;
-                  this.remoteGlbCache.set(glbId, pv0);
-                  resolve(pv0);
-                },
-                reject
-              );
-            })
-        )
+        .catch(() => getGlbModel(glbId).then((rec) => (rec?.data ? rec.data : Promise.reject(new Error('no-glb')))))
+        .then(parseBuf)
         .catch(() => {
           this.remoteGlbCache.delete(glbId);
           return null;
@@ -1581,7 +1602,16 @@ export class TypeRushEngine {
 
   callRoom(ev, data) {
     if (this.sock) {
-      this.sock.emit(ev, data, (r) => {
+      const payload =
+        ev === 'room:ready'
+          ? {
+              ...(data || {}),
+              carId: 'car' + this.cfg.car,
+              carCfg: this._myCarCfg(),
+              color: '#' + (COLS[this.cfg.col] ?? COLS[0]).toString(16).padStart(6, '0'),
+            }
+          : data;
+      this.sock.emit(ev, payload, (r) => {
         if (r && r.err) this.cb.onToast(ERROR_MESSAGES[r.err] || r.err);
       });
     }
@@ -1670,9 +1700,10 @@ export class TypeRushEngine {
     this.text = d.text;
     this.theme(this.RM.settings.trackId);
 
+    const playersList = (d.players && d.players.length ? d.players : this.RM?.players || []);
     const ps = this.isSpectator
-      ? this.RM.players.slice()
-      : this.RM.players.slice().sort((a, b) => (b.id === this.myId ? 1 : 0) - (a.id === this.myId ? 1 : 0));
+      ? playersList.slice()
+      : playersList.slice().sort((a, b) => (b.id === this.myId ? 1 : 0) - (a.id === this.myId ? 1 : 0));
     this.rs = ps.map((p, i) => {
       const a = this._mk(p.name, i, p.isBot);
       a.id = p.id;
@@ -1682,8 +1713,15 @@ export class TypeRushEngine {
       a.rp = 0;
       a.lane = (LANES[i] - 3.5) * 3;
       const me = !this.isSpectator && p.id === this.myId;
-      const carColor = me ? (COLS[this.cfg.col] ?? COLS[0]) : p.color ? parseInt(p.color.replace('#', ''), 16) || COLS[i % 8] : COLS[(i + 2) % 8];
-      const parsedId = typeof p.carId === 'string' && /^car\d+$/.test(p.carId) ? parseInt(p.carId.slice(3), 10) % 4 : i % 4;
+      const remoteColIdx = p.carCfg?.col;
+      const carColor = me
+        ? (COLS[this.cfg.col] ?? COLS[0])
+        : remoteColIdx >= 0 && COLS[remoteColIdx] != null
+          ? COLS[remoteColIdx]
+          : p.color
+            ? parseInt(p.color.replace('#', ''), 16) || COLS[i % 8]
+            : COLS[(i + 2) % 8];
+      const parsedId = typeof p.carId === 'string' && /^car\d+$/.test(p.carId) ? parseInt(p.carId.slice(3), 10) % CT.length : i % CT.length;
       const carType = me ? this.cfg.car : (p.carCfg?.car ?? parsedId);
       const remoteCfg = p.carCfg ? { ...p.carCfg } : {};
       if (!me && remoteCfg.customGlbId && remoteCfg.customGlbId === this.cfg.customGlbId && this.glbm) {
@@ -1880,17 +1918,17 @@ export class TypeRushEngine {
       const dummy = this._crowdDummy || (this._crowdDummy = new THREE.Object3D());
       if (this.cheerGirls) {
         for (const cg of this.cheerGirls) {
-          if (Math.abs(z0 - cg.zPos) < 140) {
+          if (Math.abs(z0 - cg.zPos) < 450) {
             cg.armPivot.rotation.z = Math.sin(t * 0.007) * 0.38;
             cg.armPivot.rotation.x = Math.cos(t * 0.005) * 0.22;
-            cg.leftArm.rotation.z = 0.45 + Math.sin(t * 0.009) * 0.25;
+            cg.leftArm.rotation.z = Math.sin(t * 0.009) * 0.28;
             cg.girl.position.y = 0.78 + Math.abs(Math.sin(t * 0.008)) * 0.09;
           }
         }
       }
       if (this.crowdMeshes) {
         for (const cm of this.crowdMeshes) {
-          if (Math.abs(z0 - cm.zPos) < 140) {
+          if (Math.abs(z0 - cm.zPos) < 450) {
             const sideRot = (x) => (x > 0 ? -Math.PI / 2 : Math.PI / 2);
             for (let idx = 0; idx < cm.seats.length; idx++) {
               const s = cm.seats[idx];

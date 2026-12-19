@@ -99,9 +99,21 @@ export class Rooms {
     if (st.keyboardOnly && room.players.some(p => p.device === 'touch' && !p.isBot)) return { err: 'touch-players-present' };
     room.settings = st; room.players.forEach(p => { if (!p.isBot) p.ready = false }); this._emit(room, 'room:state', this.publicState(room)); return { ok: true };
   }
-  ready(code, id, v, now) {
+  ready(code, id, v, now, carInfo = null) {
     const room = this.s.get(code); const p = room?.players.find(x => x.id === id); if (!p || room.state !== 'lobby') return { err: 'bad-state' };
+    if (carInfo) {
+      if (carInfo.carId) p.carId = carInfo.carId;
+      if (carInfo.color) p.color = carInfo.color;
+      if (carInfo.carCfg) p.carCfg = carInfo.carCfg;
+    }
     p.ready = !!v; this._touch(room, now); this._emit(room, 'room:state', this.publicState(room)); return { ok: true };
+  }
+  setCar(code, id, carInfo, now) {
+    const room = this.s.get(code); const p = room?.players.find(x => x.id === id); if (!p || room.state !== 'lobby') return { err: 'bad-state' };
+    if (carInfo?.carId) p.carId = carInfo.carId;
+    if (carInfo?.color) p.color = carInfo.color;
+    if (carInfo?.carCfg) p.carCfg = carInfo.carCfg;
+    this._touch(room, now); this._emit(room, 'room:state', this.publicState(room)); return { ok: true };
   }
   addBot(code, id, tier, now) {
     const h = this._host(code, id, now); if (h.err) return h; const { room } = h;
@@ -127,7 +139,7 @@ export class Rooms {
     if (s.customText && timed) while (text.length < s.durationSec * 25) text += ' ' + s.customText;
     room.text = text; room.trackLen = Math.min(TRACK, text.length * 8); room.tick = 0; room.state = 'countdown'; room.startAt = now + COUNTDOWN; room.results = null;
     room.players.forEach((p, i) => { p.r = p.isBot ? mkBot(p.tier, rng(room.seed + 101 * (i + 1))) : mkRacer(); p.br = p.isBot ? rng(room.seed + 977 * (i + 1)) : null; p.v = new KeyValidator(); p.pend = []; p.flags = 0; p.evidence = []; p.rematch = false; p.status = p.connected ? 'connected' : 'reconnecting' });
-    this._emit(room, 'race:countdown', { startAtServerMs: room.startAt, text, trackLen: room.trackLen, mode: s.mode, durationSec: s.durationSec, seed: room.seed });
+    this._emit(room, 'race:countdown', { startAtServerMs: room.startAt, text, trackLen: room.trackLen, mode: s.mode, durationSec: s.durationSec, seed: room.seed, players: this.publicState(room).players });
     this._emit(room, 'room:state', this.publicState(room)); return { ok: true };
   }
   _flag(room, p, flags, now, rejected) {
