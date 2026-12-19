@@ -178,7 +178,10 @@ export class TypeRushEngine {
     this.S.fog = new THREE.FogExp2(0x0a0720, 0.0075);
 
     const pmrem = new THREE.PMREMGenerator(this.R);
-    this.S.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnv = new RoomEnvironment();
+    this._envRT = pmrem.fromScene(roomEnv, 0.04);
+    this.S.environment = this._envRT.texture;
+    roomEnv.dispose();
     pmrem.dispose();
 
     this.cam = new THREE.PerspectiveCamera(62, 1, 0.1, 1500);
@@ -227,10 +230,10 @@ export class TypeRushEngine {
     const g = cx.getContext('2d');
     g.fillStyle = '#15131f';
     g.fillRect(0, 0, 512, 256);
-    // Subtle asphalt grain + tire track wear
+    // Subtle asphalt grain + tire track wear (PRNG avoids diagonal moire lines)
     for (let p = 0; p < 2400; p++) {
-      g.fillStyle = p % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.08)';
-      g.fillRect((p * 73) % 512, (p * 137) % 256, 2, 2);
+      g.fillStyle = p % 2 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.07)';
+      g.fillRect(Math.floor(r() * 512), Math.floor(r() * 256), 2, 2);
     }
     for (let k = 0; k < 8; k++) {
       g.fillStyle = 'rgba(0,0,0,0.16)';
@@ -246,10 +249,10 @@ export class TypeRushEngine {
     const t = new THREE.CanvasTexture(cx);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(1, L / 12);
-    t.anisotropy = 8;
+    t.anisotropy = Math.min(4, this.R.capabilities.getMaxAnisotropy?.() || 1);
 
     const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(24, L, 1, 240),
+      new THREE.PlaneGeometry(24, L, 1, 1),
       new THREE.MeshStandardMaterial({ map: t, roughness: 0.22, metalness: 0.55, envMapIntensity: 0.95 })
     );
     road.rotation.x = -Math.PI / 2;
@@ -258,13 +261,13 @@ export class TypeRushEngine {
     this.S.add(road);
 
     this.grMat = new THREE.MeshStandardMaterial({ color: 0x07050f, roughness: 0.9, metalness: 0.1 });
-    const gr = new THREE.Mesh(new THREE.PlaneGeometry(700, L, 1, 240), this.grMat);
+    const gr = new THREE.Mesh(new THREE.PlaneGeometry(700, L, 1, 1), this.grMat);
     gr.rotation.x = -Math.PI / 2;
     gr.position.set(0, -0.08, mid);
     this.S.add(gr);
 
     this.waterMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(700, L, 1, 240),
+      new THREE.PlaneGeometry(700, L, 1, 1),
       new THREE.MeshStandardMaterial({ color: 0x0e4d7a, roughness: 0.08, metalness: 0.85, envMapIntensity: 1.3 })
     );
     this.waterMesh.rotation.x = -Math.PI / 2;
@@ -275,7 +278,7 @@ export class TypeRushEngine {
     // Metallic guardrails
     const railMat = new THREE.MeshStandardMaterial({ color: 0x8c92ac, metalness: 0.8, roughness: 0.3 });
     [-12.6, 12.6].forEach((x) => {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.55, L, 1, 1, 240), railMat);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.55, L, 1, 1, 1), railMat);
       rail.position.set(x, 0.45, mid);
       this.S.add(rail);
     });
@@ -284,7 +287,7 @@ export class TypeRushEngine {
       [-12.2, 0x22e6ff],
       [12.2, 0xff2bd6],
     ].forEach(([x, c]) => {
-      const e = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, L, 1, 1, 240), Bm(c));
+      const e = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, L, 1, 1, 1), Bm(c));
       e.position.set(x, 0.15, mid);
       this.S.add(e);
       this.EDG.push(e);
@@ -605,6 +608,7 @@ export class TypeRushEngine {
 
     this.cp = new THREE.Vector3();
     this.ct = new THREE.Vector3();
+    this.camLook = new THREE.Vector3(0, 0.72, -6);
     this.fov = 62;
 
     this._resize();
@@ -658,6 +662,52 @@ export class TypeRushEngine {
     document.addEventListener('visibilitychange', this._onVis);
   }
 
+  _disposeMaterial(mat, disposeTex = true) {
+    if (!mat) return;
+    if (disposeTex) {
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap']) {
+        if (mat[k] && typeof mat[k].dispose === 'function') mat[k].dispose();
+      }
+    }
+    if (typeof mat.dispose === 'function') mat.dispose();
+  }
+
+  _disposeObject(obj, { disposeGeo = true, disposeTex = true } = {}) {
+    if (!obj) return;
+    obj.traverse((node) => {
+      if (node.isMesh || node.isPoints || node.isSprite) {
+        if (disposeGeo && node.geometry && !node.userData?.sharedGeo && typeof node.geometry.dispose === 'function') {
+          node.geometry.dispose();
+        }
+        if (node.material) {
+          const skipTex = node.userData?.sharedTex || !disposeTex;
+          if (Array.isArray(node.material)) {
+            node.material.forEach((m) => this._disposeMaterial(m, !skipTex));
+          } else {
+            this._disposeMaterial(node.material, !skipTex);
+          }
+        }
+      }
+    });
+  }
+
+  _disposeCar(car) {
+    if (!car) return;
+    this.S.remove(car);
+    this._disposeObject(car, { disposeGeo: !car.userData?.hasGlb, disposeTex: !car.userData?.hasGlb });
+  }
+
+  _disposeFx() {
+    if (!this.FX) return;
+    try {
+      this.FX.bl?.dispose?.();
+      this.FX.c?.dispose?.();
+      this.FX.c?.renderTarget1?.dispose?.();
+      this.FX.c?.renderTarget2?.dispose?.();
+    } catch {}
+    this.FX = null;
+  }
+
   destroy() {
     cancelAnimationFrame(this._raf);
     clearInterval(this._mpInterval);
@@ -674,6 +724,38 @@ export class TypeRushEngine {
         this.sock.disconnect();
       } catch {}
     }
+    this._disposeFx();
+    this.cars.forEach((c) => this._disposeCar(c));
+    this.cars = [];
+    if (this.pv) this._disposeCar(this.pv);
+    this.pv = null;
+    if (this.heroCar) this._disposeCar(this.heroCar);
+    this.heroCar = null;
+    if (this.customMapMesh) {
+      this.S.remove(this.customMapMesh);
+      this._disposeObject(this.customMapMesh);
+      this.customMapMesh = null;
+    }
+    if (this.glbm) {
+      this._disposeObject(this.glbm);
+      this.glbm = null;
+    }
+    if (this.remoteGlbCache) {
+      for (const v of this.remoteGlbCache.values()) {
+        if (v && typeof v.traverse === 'function') this._disposeObject(v);
+      }
+      this.remoteGlbCache.clear();
+    }
+    this.mapUrlCache = {};
+    try {
+      this.dracoLoader?.dispose?.();
+    } catch {}
+    try {
+      this._envRT?.dispose?.();
+    } catch {}
+    try {
+      this._disposeObject(this.S);
+    } catch {}
     try {
       this.R.dispose();
     } catch {}
@@ -742,14 +824,18 @@ export class TypeRushEngine {
     if (t.glbUrl && !this.cfg.customMapId) {
       if (this.activeMapUrl !== t.glbUrl) {
         this.activeMapUrl = t.glbUrl;
-        if (this.mapUrlCache[t.glbUrl]) {
-          this.loadMapBuffer(this.mapUrlCache[t.glbUrl], false);
+        // Keep only the active map buffer in RAM so 15MB+ GLBs don't pile up
+        const cachedBuf = this.mapUrlCache[t.glbUrl];
+        this.mapUrlCache = {};
+        if (cachedBuf) {
+          this.mapUrlCache[t.glbUrl] = cachedBuf;
+          this.loadMapBuffer(cachedBuf, false);
         } else {
           fetch(t.glbUrl)
             .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status))))
             .then((buf) => {
-              this.mapUrlCache[t.glbUrl] = buf;
               if (this.curTrack === k && !this.cfg.customMapId) {
+                this.mapUrlCache = { [t.glbUrl]: buf };
                 this.loadMapBuffer(buf, false);
               }
             })
@@ -758,6 +844,7 @@ export class TypeRushEngine {
       }
     } else if (!this.cfg.customMapId && this.activeMapUrl) {
       this.activeMapUrl = null;
+      this.mapUrlCache = {};
       this.clearMapGlb();
     }
     if (this.sceneryGroup) {
@@ -814,9 +901,11 @@ export class TypeRushEngine {
         transparent: true,
         opacity: 0.38,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
       }),
       0,
-      0.04,
+      0.06,
       0
     );
     ug.userData.off = !(o.ug >= 0 && o.ug < 8);
@@ -880,10 +969,12 @@ export class TypeRushEngine {
     });
     const clone = model.clone(true);
     if (o.flip180) clone.rotation.y = Math.PI;
-    if (o.col !== -1) {
-      const targetCol = new THREE.Color(c);
-      clone.traverse((node) => {
-        if (node.isMesh && node.material) {
+    clone.traverse((node) => {
+      if (node.isMesh) {
+        node.userData.sharedGeo = true;
+        node.userData.sharedTex = true;
+        if (o.col !== -1 && node.material) {
+          const targetCol = new THREE.Color(c);
           const mats = Array.isArray(node.material) ? node.material : [node.material];
           const clonedMats = mats.map((orig) => {
             const cm = orig.clone();
@@ -894,8 +985,8 @@ export class TypeRushEngine {
           });
           node.material = Array.isArray(node.material) ? clonedMats : clonedMats[0];
         }
-      });
-    }
+      }
+    });
     g.userData.hasGlb = true;
     g.add(clone);
   }
@@ -926,6 +1017,12 @@ export class TypeRushEngine {
               pv0.add(sc);
               pv0.scale.setScalar(4.2 / Math.max(sz.x, sz.z, 0.01));
               if (sz.x > sz.z) pv0.rotation.y = Math.PI / 2;
+              if (this.remoteGlbCache.size >= 4) {
+                const oldestKey = this.remoteGlbCache.keys().next().value;
+                const oldest = this.remoteGlbCache.get(oldestKey);
+                this.remoteGlbCache.delete(oldestKey);
+                if (oldest && typeof oldest.traverse === 'function') this._disposeObject(oldest);
+              }
               this.remoteGlbCache.set(glbId, pv0);
               resolve(pv0);
             },
@@ -971,7 +1068,7 @@ export class TypeRushEngine {
 
   exitGarage() {
     if (this.pv) {
-      this.S.remove(this.pv);
+      this._disposeCar(this.pv);
       this.pv = null;
     }
     this.state = 'idle';
@@ -980,14 +1077,14 @@ export class TypeRushEngine {
   }
 
   showPv() {
-    if (this.pv) this.S.remove(this.pv);
+    if (this.pv) this._disposeCar(this.pv);
     this.pv = this.makeCar(COLS[this.cfg.col] ?? COLS[0], this.cfg.car, this.cfg);
     this.pv.position.set(0, 0, -6);
   }
 
   refreshHeroCar() {
     if (this.heroCar) {
-      this.S.remove(this.heroCar);
+      this._disposeCar(this.heroCar);
       this.heroCar = null;
     }
     this.heroCar = this.makeCar(COLS[this.cfg.col] ?? COLS[0], this.cfg.car, this.cfg);
@@ -1022,6 +1119,7 @@ export class TypeRushEngine {
           pv0.add(sc);
           pv0.scale.setScalar(4.2 / Math.max(sz.x, sz.z, 0.01));
           if (sz.x > sz.z) pv0.rotation.y = Math.PI / 2;
+          if (this.glbm) this._disposeObject(this.glbm);
           this.glbm = pv0;
           if (this.state === 'garage') this.showPv();
           if (this.state === 'idle') this.refreshHeroCar();
@@ -1040,6 +1138,7 @@ export class TypeRushEngine {
   }
 
   clearGlb() {
+    if (this.glbm) this._disposeObject(this.glbm);
     this.glbm = null;
     this.pendingGlb = null;
     if (this.state === 'garage') this.showPv();
@@ -1067,6 +1166,7 @@ export class TypeRushEngine {
         (g) => {
           if (this.customMapMesh) {
             this.S.remove(this.customMapMesh);
+            this._disposeObject(this.customMapMesh);
             this.customMapMesh = null;
           }
           const sc = g.scene;
@@ -1106,6 +1206,7 @@ export class TypeRushEngine {
   clearMapGlb() {
     if (this.customMapMesh) {
       this.S.remove(this.customMapMesh);
+      this._disposeObject(this.customMapMesh);
       this.customMapMesh = null;
     }
     this.pendingMapGlb = null;
@@ -1161,7 +1262,7 @@ export class TypeRushEngine {
     this.paused = false;
     this.cb.onPauseChange(false, false);
     this.am.pause(false);
-    this.cars.forEach((c) => this.S.remove(c));
+    this.cars.forEach((c) => this._disposeCar(c));
     this.cars = [];
     const seed = Date.now() & 0xffffff;
     this.rr = rng(seed);
@@ -1632,7 +1733,7 @@ export class TypeRushEngine {
     this.MPD = d;
     this.paused = false;
     this.cb.onPauseChange(false, true);
-    this.cars.forEach((c) => this.S.remove(c));
+    this.cars.forEach((c) => this._disposeCar(c));
     this.cars = [];
     this.TIMED = d.mode === 'timed';
     this.DUR = d.durationSec;
@@ -1709,25 +1810,30 @@ export class TypeRushEngine {
     }
   }
 
-  _mpInterp(t) {
-    const rt = t - 120;
+  _mpInterp(t, dt = 1 / 60) {
+    const rt = t - 150;
+    const smooth = 1 - Math.exp(-20 * dt);
     for (const a of this.rs) {
       const k = a.q;
       if (!k.length) continue;
+      let target;
       if (rt <= k[0].t) {
-        a.rp = k[0].p;
-        continue;
-      }
-      if (rt >= k[k.length - 1].t) {
-        a.rp = k[k.length - 1].p;
-        continue;
-      }
-      for (let j = 0; j < k.length - 1; j++) {
-        if (k[j].t <= rt && rt < k[j + 1].t) {
-          a.rp = k[j].p + ((k[j + 1].p - k[j].p) * (rt - k[j].t)) / (k[j + 1].t - k[j].t);
-          break;
+        target = k[0].p;
+      } else if (rt >= k[k.length - 1].t) {
+        const last = k[k.length - 1];
+        const extra = Math.min(0.25, Math.max(0, (rt - last.t) / 1000));
+        target = last.p + (a.speed || 0) * extra;
+      } else {
+        target = k[0].p;
+        for (let j = 0; j < k.length - 1; j++) {
+          if (k[j].t <= rt && rt < k[j + 1].t) {
+            target = k[j].p + ((k[j + 1].p - k[j].p) * (rt - k[j].t)) / (k[j + 1].t - k[j].t);
+            break;
+          }
         }
       }
+      if (a.rp === 0 && target > 5) a.rp = target;
+      else a.rp += (target - a.rp) * smooth;
     }
   }
 
@@ -1801,6 +1907,7 @@ export class TypeRushEngine {
       this.cfg.rm ||
       !(this.state === 'race' || this.state === 'countdown' || this.state === 'done')
     ) {
+      if (this.FX && this.cfg.q !== 'ultra') this._disposeFx();
       return false;
     }
     if (!this.FX) {
@@ -1840,9 +1947,9 @@ export class TypeRushEngine {
     this.HU.value = 0;
   }
 
-  _polish(dt, t) {
+  _polish(dt, t, focusZ = null) {
     const hi = this.cfg.q === 'high' || this.cfg.q === 'ultra';
-    const z0 = this.pv ? this.pv.position.z : this.cars[0] ? this.cars[0].position.z : 0;
+    const z0 = focusZ !== null ? focusZ : this.pv ? this.pv.position.z : this.cars[0] ? this.cars[0].position.z : 0;
     this.dl.position.set(-20, 40, z0 + 15);
     this.dl.target.position.set(0, 0, z0 - 10);
     this.dl.target.updateMatrixWorld();
@@ -1973,10 +2080,10 @@ export class TypeRushEngine {
       const f = (this.fr * 1000) / (t - this.ft0);
       this.cb.onFps(Math.round(f));
       if (this.state === 'race' || this.state === 'countdown') {
-        if (f < 45) {
+        if (f < 38) {
           this.drL++;
           this.drH = 0;
-          if (this.drL >= 4) {
+          if (this.drL >= 6) {
             this.drL = 0;
             if (this.DR > 0.61) {
               this.DR = Math.round((this.DR - 0.1) * 10) / 10;
@@ -1988,9 +2095,9 @@ export class TypeRushEngine {
               this.applyCfg();
             }
           }
-        } else if (f > 57) {
+        } else if (f > 58) {
           this.drL = 0;
-          if (++this.drH >= 10) {
+          if (++this.drH >= 12) {
             this.drH = 0;
             if (this.DR < 1) {
               this.DR = Math.round((this.DR + 0.1) * 10) / 10;
@@ -2034,7 +2141,7 @@ export class TypeRushEngine {
     if (this.MP && (this.human || (this.isSpectator && this.rs.length)) && this.MPD) {
       const prevTick = this.tick;
       this.tick = Math.max(0, Math.floor((this._sNow() - this.MPD.startAtServerMs) * 0.06));
-      this._mpInterp(performance.now());
+      this._mpInterp(performance.now(), dt);
       if (this.state === 'race') {
         if (!this.isSpectator && this.human) this._mpDrain();
         if (this.tick !== prevTick && this.tick % 3 === 0) {
@@ -2074,18 +2181,21 @@ export class TypeRushEngine {
       curTrack: this.curTrack,
     });
     this._bendFrame();
-    this._polish(dt, t);
 
     const al = this.state === 'race' ? this.acc / TICK : 0;
     this.WO = this.TIMED && this.human ? Math.floor(this.human.pos / 1680) * 1680 : 0;
     if (this.WO !== this.lastWO) {
-      this.cam.position.z += this.WO - this.lastWO;
+      const dwo = this.WO - this.lastWO;
+      this.cam.position.z += dwo;
+      this.camLook.z += dwo;
       this.lastWO = this.WO;
     }
 
     const trkCfg = TR[this.cfg.trk] || TR.neon;
     this.EDG.forEach((e, i) => e.material.color.set(trkCfg.e[i]).multiplyScalar(0.75 + 0.25 * Math.sin(t / 300)));
 
+    const vsAlpha = 1 - Math.exp(-8 * dt);
+    const pitchAlpha = 1 - Math.exp(-12 * dt);
     this.rs.forEach((a, i) => {
       const c = this.cars[i];
       if (!c) return;
@@ -2094,11 +2204,11 @@ export class TypeRushEngine {
       if (this.state === 'race' && this.human && a !== this.human) this._passFx(a);
       c.position.x =
         a.lane + ((a.bm = Math.max(0, (a.bm || 0) - dt)) > 0 ? Math.sin((a.bm / 0.5) * Math.PI) * 0.45 * (a.bd || 1) : 0);
-      a.vs += (a.speed - a.vs) * 0.1;
+      a.vs += (a.speed - a.vs) * vsAlpha;
       const ac = a.speed - a.vs;
-      a.pitch += (-ac * 0.12 - a.pitch) * 0.2;
+      a.pitch += (-ac * 0.12 - a.pitch) * pitchAlpha;
       c.rotation.x = Math.max(-0.08, Math.min(0.08, a.pitch));
-      c.rotation.z = Math.sin(this.tick / 20 + i) * 0.004 * Math.min(1, a.speed / 40);
+      c.rotation.z = Math.sin(t * 0.003 + i) * 0.004 * Math.min(1, a.speed / 40);
       if ((a.errs || 0) > (a.le || 0)) {
         a.le = a.errs;
         a.dr = 0.7;
@@ -2117,13 +2227,14 @@ export class TypeRushEngine {
     let focusRacer = this.human;
     if (!idle && this.state !== 'garage') {
       if (this.isSpectator && this.rs.length) {
-        const camIdx = Math.floor(t / 5000) % this.rs.length;
+        const camIdx = Math.floor(performance.now() / 5000) % this.rs.length;
         focusRacer = this.rs[camIdx];
         hc = this.cars[camIdx] || this.cars[0];
       } else {
         hc = this.cars[0];
       }
     }
+    this._polish(dt, t, hc ? hc.position.z : null);
     if (idle) {
       this.cars.forEach((c) => (c.visible = false));
       if (!this.heroCar) this.refreshHeroCar();
@@ -2133,7 +2244,8 @@ export class TypeRushEngine {
       const sx = isDesktop ? Math.cos(a) * 1.15 : 0;
       const sz = isDesktop ? -Math.sin(a) * 1.15 : 0;
       this.cam.position.set(Math.sin(a) * 5.6 + sx, 1.55, -6 + Math.cos(a) * 5.6 + sz);
-      this.cam.lookAt(sx, 0.72, -6 + sz);
+      this.camLook.set(sx, 0.72, -6 + sz);
+      this.cam.lookAt(this.camLook);
       this.cam.fov = 44;
       this.cam.updateProjectionMatrix();
     } else if (this.heroCar) {
@@ -2150,7 +2262,8 @@ export class TypeRushEngine {
       const horiz = Math.cos(p) * d;
       const camY = 0.8 + Math.sin(p) * d + shiftY;
       this.cam.position.set(Math.sin(a) * horiz + shiftX, camY, this.pv.position.z + Math.cos(a) * horiz + shiftZ);
-      this.cam.lookAt(shiftX, 0.8 + shiftY, this.pv.position.z + shiftZ);
+      this.camLook.set(shiftX, 0.8 + shiftY, this.pv.position.z + shiftZ);
+      this.cam.lookAt(this.camLook);
       this.cam.fov = 45;
       this.cam.updateProjectionMatrix();
     }
@@ -2173,10 +2286,12 @@ export class TypeRushEngine {
       }
       this.cp.x += (Math.random() - 0.5) * sh * 3;
       this.cp.y += (Math.random() - 0.5) * sh * 3;
-      this.cam.position.lerp(this.cp, this.state === 'countdown' ? 0.15 : 0.2);
-      this.cam.lookAt(this.ct);
+      const camAlpha = 1 - Math.exp(-(this.state === 'countdown' ? 8 : 12) * dt);
+      this.cam.position.lerp(this.cp, camAlpha);
+      this.camLook.lerp(this.ct, camAlpha);
+      this.cam.lookAt(this.camLook);
       const tf = (mob ? 72 : 60) + (this.cfg.rm ? 0 : sp * 0.18 + (nt ? 8 : 0));
-      this.fov += (tf - this.fov) * 0.08;
+      this.fov += (tf - this.fov) * (1 - Math.exp(-6 * dt));
       this.cam.fov = this.fov;
       this.cam.updateProjectionMatrix();
     }

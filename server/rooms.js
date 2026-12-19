@@ -10,7 +10,7 @@ const TEXTTYPES = ['words', 'sentences', 'paragraphs'];
 export const AVATARS = ['🏎️', '🚀', '🦊', '🐉', '⚡', '🔥', '👾', '🎯']; // fixed set: no uploads, nothing user-supplied is rendered as an image
 const BOTNAMES = ['NeonFox', 'TurboKat', 'Apex9', 'Vandal', 'Glitch', 'Rexa', 'Pixel', 'Drift', 'Nova', 'Zephyr', 'Blitz', 'Ghost'];
 export class MemoryStore { // swap for a Redis-backed store later (same 4 methods)
-  constructor() { this.m = new Map() } get(k) { return this.m.get(k) } set(k, v) { this.m.set(k, v) } delete(k) { this.m.delete(k) } values() { return [...this.m.values()] }
+  constructor() { this.m = new Map() } get size() { return this.m.size } get(k) { return this.m.get(k) } set(k, v) { this.m.set(k, v) } delete(k) { this.m.delete(k) } values() { return [...this.m.values()] }
 }
 const cleanName = n => String(n || '').replace(/[^\w -]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 function cfgOf(s = {}, base = {}) {

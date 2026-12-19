@@ -105,7 +105,7 @@ const serveStatic = (req, res) => {
   if (!fs.existsSync(DIST_DIR)) return false;
   const cleanPath = decodeURIComponent((req.url || '/').split('?')[0]);
   let filePath = path.join(DIST_DIR, cleanPath === '/' ? 'index.html' : cleanPath);
-  if (!filePath.startsWith(DIST_DIR)) {
+  if (path.resolve(filePath) !== DIST_DIR && !path.resolve(filePath).startsWith(DIST_DIR + path.sep)) {
     res.writeHead(403);
     res.end();
     return true;
@@ -623,7 +623,7 @@ const server = http.createServer(async (req, res) => {
 
   if (urlPath === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, database: 'neon', configured: Boolean(pool), rooms: rooms.s.values().length, protocol: PROTOCOL }));
+    res.end(JSON.stringify({ ok: true, database: 'neon', configured: Boolean(pool), rooms: rooms.s.size, protocol: PROTOCOL }));
     return;
   }
 
@@ -686,6 +686,7 @@ setInterval(() => {
 }, 50);
 setInterval(() => {
   rooms.sweep(Date.now());
+  if (delLim.size > 500) delLim.clear();
   flush();
 }, 10_000);
 

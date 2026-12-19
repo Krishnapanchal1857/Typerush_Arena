@@ -325,7 +325,7 @@ export function saveStat(win, wpm, acc, correct, total) {
 export function getDefaultCfg() {
   const isLowDevice =
     typeof window !== 'undefined' &&
-    (window.innerWidth < 800 || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4);
+    (window.innerWidth < 800 || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 8);
   const rm = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const base = {
     q: isLowDevice ? 'medium' : 'high',

@@ -9,9 +9,8 @@ export class AudioManager {
     this.eo = null;
     this.eg = null;
     this.mus = null;
-    this.musSrc = null;
+    this.musEl = null;
     this.musKey = '';
-    this.musBuf = {};
     this.lastP = 0;
     this.lastN = 0;
     this.lastE = 0;
@@ -105,18 +104,14 @@ export class AudioManager {
   }
 
   stopMusic() {
-    if (this.musSrc) {
-      const s = this.musSrc;
-      const g = s.__g;
-      this.musSrc = null;
+    if (this.musEl) {
+      const el = this.musEl;
+      this.musEl = null;
       try {
-        g.gain.setTargetAtTime(0, this.x.currentTime, 0.25);
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
       } catch {}
-      setTimeout(() => {
-        try {
-          s.stop();
-        } catch {}
-      }, 900);
     }
     this.musKey = '';
   }
@@ -131,30 +126,18 @@ export class AudioManager {
     this.stopMusic();
     this.musKey = k;
 
-    const go = (b) => {
-      if (this.musKey !== k || this.musSrc) return;
-      const s = this.x.createBufferSource();
-      const g = this.x.createGain();
-      s.buffer = b;
-      s.loop = true;
-      g.gain.value = 0;
-      s.connect(g);
-      g.connect(this.mus);
-      s.__g = g;
-      s.start();
-      this.musSrc = s;
-      g.gain.setTargetAtTime(1, this.x.currentTime, 0.5);
-      if (this.onToast && TN[k]) this.onToast(`♪ ${TN[k][0]}`, 2500);
-    };
+    const cfg = this.getCfg();
+    const el = new Audio(url);
+    el.loop = true;
+    el.preload = 'auto';
+    el.volume = cfg.mute ? 0 : Math.max(0, Math.min(1, (cfg.vol ?? 0.6) * 0.8 * (cfg.mvol ?? 0.7)));
+    this.musEl = el;
 
-    if (this.musBuf[k]) return go(this.musBuf[k]);
-
-    fetch(url)
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
-      .then((buf) => this.x.decodeAudioData(buf))
-      .then((decoded) => {
-        this.musBuf[k] = decoded;
-        go(decoded);
+    el.play()
+      .then(() => {
+        if (this.musEl === el && this.onToast && TN[k]) {
+          this.onToast(`♪ ${TN[k][0]}`, 2500);
+        }
       })
       .catch(() => {
         if (this.musKey === k) this.musKey = '';
@@ -163,6 +146,12 @@ export class AudioManager {
 
   pause(p) {
     this.paused = p;
+    if (this.musEl) {
+      try {
+        if (p) this.musEl.pause();
+        else this.musEl.play().catch(() => {});
+      } catch {}
+    }
     if (this.x) {
       if (p) this.x.suspend();
       else this.x.resume();
@@ -180,6 +169,10 @@ export class AudioManager {
     const cfg = this.getCfg();
     this.mg.gain.value = cfg.mute ? 0 : cfg.vol * 0.8;
     this.mus.gain.value = cfg.mvol ?? 0.7;
+    if (this.musEl) {
+      const targetVol = cfg.mute ? 0 : Math.max(0, Math.min(1, (cfg.vol ?? 0.6) * 0.8 * (cfg.mvol ?? 0.7)));
+      if (Math.abs(this.musEl.volume - targetVol) > 0.01) this.musEl.volume = targetVol;
+    }
 
     if (state === 'countdown' || state === 'race' || state === 'done') {
       this.playMusic(curTrack || 'neon');
