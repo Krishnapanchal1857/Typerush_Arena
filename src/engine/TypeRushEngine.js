@@ -383,73 +383,71 @@ export class TypeRushEngine {
     sl.position.set(0, 0.02, 0);
     this.S.add(sl);
 
-    // Start & Finish Stadium Grandstands + Giant 3-Tier Winner's Podium + Checkered Flags + Audience + Cheer Girl
+    // Start & Finish Stadium Grandstands + Giant 3-Tier Winner's Podium + Checkered Flags + Real-life Audience & Cheer Girls
     const stdDark = new THREE.MeshStandardMaterial({ color: 0x181530, roughness: 0.7, metalness: 0.3 });
-    const flagMat = new THREE.MeshBasicMaterial({ map: ft, side: THREE.DoubleSide });
+    const gantryFlagTex = new THREE.CanvasTexture(fc);
+    gantryFlagTex.colorSpace = THREE.SRGBColorSpace;
+    const flagMat = new THREE.MeshBasicMaterial({ map: gantryFlagTex, side: THREE.DoubleSide });
+
+    const texLoader = new THREE.TextureLoader();
+    const girlTex = texLoader.load('/images/cheer_girl.png');
+    girlTex.colorSpace = THREE.SRGBColorSpace;
+    const girlGeo = new THREE.PlaneGeometry(1.75, 3.5);
+    girlGeo.translate(0, 1.75, 0);
+    const girlMat = new THREE.MeshBasicMaterial({
+      map: girlTex,
+      color: 0xf4f4f8,
+      transparent: true,
+      alphaTest: 0.25,
+      side: THREE.DoubleSide,
+    });
+
+    const crowdTex = texLoader.load('/images/crowd.jpg');
+    crowdTex.colorSpace = THREE.SRGBColorSpace;
+    crowdTex.wrapS = crowdTex.wrapT = THREE.RepeatWrapping;
+    crowdTex.repeat.set(3.2, 1.15);
+    const crowdMat = new THREE.MeshStandardMaterial({
+      map: crowdTex,
+      roughness: 0.85,
+      metalness: 0.05,
+      emissive: 0x222230,
+      emissiveMap: crowdTex,
+      emissiveIntensity: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0x25283a, roughness: 0.5, metalness: 0.6 });
+
     this.crowdMeshes = [];
     this.cheerGirls = [];
-    const crowdColors = [0xff2bd6, 0x22e6ff, 0xffd400, 0xffffff, 0xff4455, 0x5dffa0, 0xff8a00, 0x9b5cff];
-    const skinColors = [0xf2c6a0, 0xd99e73, 0xa86b43, 0xffe0c4, 0x7a4928];
-    const crowdDummy = new THREE.Object3D();
 
     const addAudience = (grp, zPos) => {
-      // 2 sides * 5 tiers * 2 rows per tier * 46 seats = 920 spectators per arena
-      const seatsPerRow = 46;
-      const total = 2 * 5 * 2 * seatsPerRow;
-      const bodyGeo = B(0.58, 0.7, 0.42);
-      const headGeo = new THREE.SphereGeometry(0.22, 6, 5);
-      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
-      const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
-      const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, total);
-      const heads = new THREE.InstancedMesh(headGeo, headMat, total);
-      const seats = [];
-      let idx = 0;
-
       [-1, 1].forEach((side) => {
-        for (let tier = 0; tier < 5; tier++) {
-          const baseY = 2.4 + tier * 2.4;
-          for (let row = 0; row < 2; row++) {
-            const sx = side * (23.7 + tier * 4.4 + row * 1.6);
-            const sy = baseY + row * 0.45;
-            for (let s = 0; s < seatsPerRow; s++) {
-              const rr = rng(1000 + idx * 13 + Math.abs(zPos));
-              const sz = zPos - 35 + s * 1.54 + (rr() - 0.5) * 0.35;
-              const phase = rr() * Math.PI * 2;
-              seats.push({ x: sx, y: sy, z: sz, phase });
+        // Sloped stadium crowd bank covering all 5 grandstand tiers
+        const bank = new THREE.Mesh(new THREE.PlaneGeometry(76, 23), crowdMat);
+        // Inner edge near (side*23.1, y=3.5), outer top near (side*43.9, y=13.3)
+        const baseY = 8.4;
+        bank.position.set(side * 33.5, baseY, zPos);
+        // Face inward toward the track and tilt back along the tier slope (~25.4 deg)
+        bank.rotation.order = 'YXZ';
+        bank.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        bank.rotation.x = -1.128;
+        grp.add(bank);
+        this.crowdMeshes.push({ zPos, bank, baseY, phase: side > 0 ? 0 : 1.4 });
 
-              crowdDummy.position.set(sx, sy + 0.35, sz);
-              crowdDummy.rotation.set(0, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0);
-              crowdDummy.scale.set(1, 0.85 + rr() * 0.25, 1);
-              crowdDummy.updateMatrix();
-              bodies.setMatrixAt(idx, crowdDummy.matrix);
-              bodies.setColorAt(idx, new THREE.Color(crowdColors[Math.floor(rr() * crowdColors.length)]));
-
-              crowdDummy.position.set(sx, sy + 0.92, sz);
-              crowdDummy.scale.set(1, 1, 1);
-              crowdDummy.updateMatrix();
-              heads.setMatrixAt(idx, crowdDummy.matrix);
-              heads.setColorAt(idx, new THREE.Color(skinColors[Math.floor(rr() * skinColors.length)]));
-              idx++;
-            }
-          }
-        }
+        // Overhead stadium canopy roof + support pillars
+        const roof = new THREE.Mesh(B(18, 0.45, 76), canopyMat);
+        roof.position.set(side * 35.5, 18.2, zPos);
+        roof.rotation.z = side * -0.08;
+        grp.add(roof);
+        [-32, -16, 0, 16, 32].forEach((dz) => {
+          const col = new THREE.Mesh(B(0.45, 6.2, 0.45), canopyMat);
+          col.position.set(side * 43.2, 15.0, zPos + dz);
+          grp.add(col);
+        });
       });
-
-      bodies.count = heads.count = idx;
-      if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
-      if (heads.instanceColor) heads.instanceColor.needsUpdate = true;
-      grp.add(bodies, heads);
-      this.crowdMeshes.push({ zPos, bodies, heads, seats });
     };
 
     const addCheerGirl = (grp, zPos) => {
-      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf4c7a1, roughness: 0.55 });
-      const topMat = new THREE.MeshStandardMaterial({ color: 0xff2bd6, roughness: 0.4, emissive: 0x3a062e });
-      const skirtMat = new THREE.MeshStandardMaterial({ color: 0xf5f7ff, roughness: 0.35, metalness: 0.1 });
-      const hairMat = new THREE.MeshStandardMaterial({ color: 0xf0c96a, roughness: 0.45 });
-      const bootMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
-      const pomMat = new THREE.MeshBasicMaterial({ color: 0x22e6ff });
-
       [-1, 1].forEach((side) => {
         const gz = side < 0 && zPos === 0 ? -8.5 : zPos - 2.5;
         const gx = side * 13.2;
@@ -461,80 +459,11 @@ export class TypeRushEngine {
         platTrim.position.set(gx, 0.72, gz);
         grp.add(platTrim);
 
-        const girl = new THREE.Group();
+        const girl = new THREE.Mesh(girlGeo, girlMat);
         girl.position.set(gx, 0.78, gz);
-        girl.scale.setScalar(1.45);
         girl.rotation.y = side < 0 ? Math.PI * 0.38 : -Math.PI * 0.38;
-
-        // Boots & legs
-        [-0.13, 0.13].forEach((lx) => {
-          const boot = new THREE.Mesh(B(0.16, 0.26, 0.24), bootMat);
-          boot.position.set(lx, 0.13, 0.02);
-          girl.add(boot);
-          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.85, 8), skinMat);
-          leg.position.set(lx, 0.56, 0);
-          girl.add(leg);
-        });
-
-        // Pleated skirt & fitted top with neon trim
-        const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.4, 0.44, 12), skirtMat);
-        skirt.position.set(0, 1.06, 0);
-        girl.add(skirt);
-        const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.08, 10), Bm(0x22e6ff));
-        belt.position.set(0, 1.26, 0);
-        girl.add(belt);
-        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.17, 0.56, 10), topMat);
-        torso.position.set(0, 1.54, 0);
-        girl.add(torso);
-
-        // Head & flowing blonde hair
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), skinMat);
-        head.position.set(0, 2.0, 0);
-        girl.add(head);
-        const hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), hairMat);
-        hairTop.position.set(0, 2.04, -0.03);
-        girl.add(hairTop);
-        const hairBack = new THREE.Mesh(B(0.38, 0.62, 0.16), hairMat);
-        hairBack.position.set(0, 1.76, -0.15);
-        hairBack.rotation.x = 0.14;
-        girl.add(hairBack);
-
-        // Left arm (cheering with pom-pom)
-        const leftArm = new THREE.Group();
-        leftArm.position.set(-0.25, 1.72, 0.04);
-        const lArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.045, 0.56, 8), skinMat);
-        lArmMesh.position.set(-0.14, 0.22, 0.08);
-        lArmMesh.rotation.z = 0.55;
-        lArmMesh.rotation.x = 0.35;
-        leftArm.add(lArmMesh);
-        const pom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), pomMat);
-        pom.position.set(-0.28, 0.48, 0.18);
-        leftArm.add(pom);
-        girl.add(leftArm);
-
-        // Right arm pivot holding & waving checkered flag
-        const armPivot = new THREE.Group();
-        armPivot.position.set(0.26, 1.72, 0.04);
-        const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.045, 0.56, 8), skinMat);
-        rightArm.position.set(0.14, 0.18, 0.16);
-        rightArm.rotation.z = -0.65;
-        rightArm.rotation.x = 0.55;
-        armPivot.add(rightArm);
-
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.85, 8), Bm(0xe8ecf4));
-        pole.position.set(0.34, 0.78, 0.38);
-        pole.rotation.z = -0.25;
-        pole.rotation.x = 0.25;
-        armPivot.add(pole);
-
-        const waveFlag = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.95, 4, 2), flagMat);
-        waveFlag.position.set(1.05, 1.3, 0.55);
-        waveFlag.rotation.y = 0.2;
-        armPivot.add(waveFlag);
-
-        girl.add(armPivot);
         grp.add(girl);
-        this.cheerGirls.push({ zPos, girl, armPivot, leftArm });
+        this.cheerGirls.push({ zPos, gx, gz, girl, phase: side > 0 ? 0 : 1.5 });
       });
     };
 
@@ -1914,37 +1843,21 @@ export class TypeRushEngine {
       this.HDM.color.setRGB(c[0] * p, c[1] * p, c[2] * p);
     }
 
-    if (!this.cfg.rm) {
-      const dummy = this._crowdDummy || (this._crowdDummy = new THREE.Object3D());
-      if (this.cheerGirls) {
-        for (const cg of this.cheerGirls) {
-          if (Math.abs(z0 - cg.zPos) < 450) {
-            cg.armPivot.rotation.z = Math.sin(t * 0.007) * 0.38;
-            cg.armPivot.rotation.x = Math.cos(t * 0.005) * 0.22;
-            cg.leftArm.rotation.z = Math.sin(t * 0.009) * 0.28;
-            cg.girl.position.y = 0.78 + Math.abs(Math.sin(t * 0.008)) * 0.09;
+    if (this.cheerGirls) {
+      for (const cg of this.cheerGirls) {
+        if (Math.abs(z0 - cg.zPos) < 450) {
+          cg.girl.rotation.y = Math.atan2(this.cam.position.x - cg.gx, this.cam.position.z - cg.gz);
+          if (!this.cfg.rm) {
+            cg.girl.rotation.z = Math.sin(t * 0.006 + cg.phase) * 0.04;
+            cg.girl.position.y = 0.78 + Math.abs(Math.sin(t * 0.008 + cg.phase)) * 0.07;
           }
         }
       }
-      if (this.crowdMeshes) {
-        for (const cm of this.crowdMeshes) {
-          if (Math.abs(z0 - cm.zPos) < 450) {
-            const sideRot = (x) => (x > 0 ? -Math.PI / 2 : Math.PI / 2);
-            for (let idx = 0; idx < cm.seats.length; idx++) {
-              const s = cm.seats[idx];
-              const hop = Math.max(0, Math.sin(t * 0.008 + s.phase)) * 0.32;
-              dummy.rotation.set(0, sideRot(s.x), 0);
-              dummy.scale.set(1, 1, 1);
-              dummy.position.set(s.x, s.y + 0.35 + hop, s.z);
-              dummy.updateMatrix();
-              cm.bodies.setMatrixAt(idx, dummy.matrix);
-              dummy.position.set(s.x, s.y + 0.92 + hop, s.z);
-              dummy.updateMatrix();
-              cm.heads.setMatrixAt(idx, dummy.matrix);
-            }
-            cm.bodies.instanceMatrix.needsUpdate = true;
-            cm.heads.instanceMatrix.needsUpdate = true;
-          }
+    }
+    if (!this.cfg.rm && this.crowdMeshes) {
+      for (const cm of this.crowdMeshes) {
+        if (Math.abs(z0 - cm.zPos) < 450) {
+          cm.bank.position.y = cm.baseY + Math.abs(Math.sin(t * 0.008 + cm.phase)) * 0.08;
         }
       }
     }
